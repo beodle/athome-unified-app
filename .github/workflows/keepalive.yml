@@ -11,7 +11,6 @@ on:
   schedule:
     - cron: '0 0 1 * *'   # 매월 1일 00:00 UTC = 09:00 KST
   workflow_dispatch:
-  pull_request:   # TEMP: PR 검증용, 머지 전 제거
 
 permissions:
   actions: write
@@ -25,7 +24,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           # 대상 워크플로 파일 이름. 자기 자신(keepalive.yml)도 넣어 이 장치가 꺼지지 않게 한다.
-          TARGETS: sync-calendar.yml update.yml   # TEMP: keepalive.yml은 main에 없어 검증에서 제외
+          TARGETS: sync-calendar.yml update.yml keepalive.yml
         run: |
           set -euo pipefail
           failed=0
