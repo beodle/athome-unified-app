@@ -1,0 +1,44 @@
+name: Keep Scheduled Workflows Alive
+
+# GitHub은 공개 저장소에 60일간 활동(커밋 등)이 없으면 예약(schedule) 워크플로를
+# 자동으로 끈다. 이 워크플로는 매월 1일에 살아 있어야 할 예약 워크플로에
+# "enable" API를 호출해 그 비활성화 타이머를 리셋한다. 커밋은 만들지 않는다.
+#
+# 안전장치: 현재 상태가 active 인 워크플로만 다시 enable 한다.
+# 사람이 일부러 꺼 둔(disabled_manually) 워크플로는 건드리지 않는다.
+# 그래서 Daily Publish Alert(모조리알림봇)는 대상에 넣지 않았고, 넣더라도 켜지지 않는다.
+on:
+  schedule:
+    - cron: '0 0 1 * *'   # 매월 1일 00:00 UTC = 09:00 KST
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-enable active scheduled workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          # 대상 워크플로 파일 이름. 자기 자신(keepalive.yml)도 넣어 이 장치가 꺼지지 않게 한다.
+          TARGETS: sync-calendar.yml update.yml keepalive.yml
+        run: |
+          set -euo pipefail
+          failed=0
+          for wf in $TARGETS; do
+            state=$(gh api "repos/$REPO/actions/workflows/$wf" --jq .state) || { echo "::error::$wf 상태 조회 실패"; failed=1; continue; }
+            if [ "$state" != "active" ]; then
+              echo "::warning::$wf 상태가 '$state' 이므로 건너뜀 (사람이 꺼 둔 것으로 보고 다시 켜지 않음)"
+              continue
+            fi
+            if gh api -X PUT "repos/$REPO/actions/workflows/$wf/enable" --silent; then
+              echo "$wf: enable 호출 완료 (비활성화 타이머 리셋)"
+            else
+              echo "::error::$wf enable 호출 실패"
+              failed=1
+            fi
+          done
+          exit $failed
