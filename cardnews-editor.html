@@ -7,6 +7,7 @@
 <link rel="dns-prefetch" href="https://accounts.google.com">
 <script src="./auth.js"></script>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>앳홈 카드뉴스 에디터</title>
 <style id="tokens-style">
 /* 앳홈 카드뉴스 디자인 토큰 — 1080×1350 (4:5) */
@@ -154,27 +155,29 @@ u { text-decoration: none; border-bottom: 3px solid currentColor; padding-bottom
   .toast { position: fixed; bottom: 88px; left: 210px; transform: translateX(-50%); background: #1A1A1A; color: #F5F4F1; padding: 10px 18px; border-radius: 8px; font-size: 13px; font-weight: 600; pointer-events: none; opacity: 0; transition: opacity 0.18s; z-index: 3000; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,0.2); }
   .toast.show { opacity: 1; }
 </style>
+<link rel="stylesheet" href="./ui/cardnews.css">
 </head>
 <body>
+<header class="workspace-head"><div><h1>카드뉴스 에디터</h1><p>카드를 편집하고 결과를 확인한 뒤 내보냅니다.</p></div></header>
 <div class="app">
 
   <!-- LEFT: EDITOR -->
   <aside class="panel--editor">
 
     <div class="ed-header">
-      <span id="status">준비됨</span>
+      <h2>편집 도구</h2><span id="status">준비됨</span>
     </div>
 
     <!-- 액션 그룹 -->
     <div class="ed-groups">
       <div class="ed-group">
-        <span class="ed-group-label">작업</span>
+        <span class="ed-group-label">프로젝트</span>
         <div class="ed-row">
           <label class="ed-btn ed-btn-file">불러오기<input type="file" id="loadJson" accept=".json"></label>
         </div>
       </div>
       <div class="ed-group">
-        <span class="ed-group-label">내보내기</span>
+        <span class="ed-group-label">결과물 저장</span>
         <div class="ed-row">
           <button class="ed-btn" id="saveJson">JSON</button>
           <button class="ed-btn" id="exportHtml">HTML</button>
@@ -209,7 +212,7 @@ u { text-decoration: none; border-bottom: 3px solid currentColor; padding-bottom
 
   <!-- RIGHT: PREVIEW -->
   <main class="panel--preview">
-    <div class="zoom-bar">
+    <div class="zoom-bar"><strong>미리보기</strong><span class="preview-size">출력 크기 1080 × 1350</span><span class="zoom-spacer"></span>
       <button data-zoom="0.35" class="active">35%</button>
       <button data-zoom="0.4">40%</button>
       <button data-zoom="0.5">50%</button>
@@ -328,13 +331,14 @@ function renderCover(c, m) {
     <h1 class="title">${lines}</h1>
   </section>`;
 }
-// 사진 비율에 맞춰 이미지 영역 높이를 계산 (카드 너비 1080px 고정 기준).
-// 비율 정보가 없는 옛 카드는 예전 고정값(1080/620)으로 폴백.
-// 텍스트 영역이 항상 카드의 절반 이상 확보되도록 250~675px(카드 높이 1350의 절반)로 clamp.
+// 본문 카드 사진 영역은 높이 620px 고정 — 사진 비율마다 높이가 달라 카드마다 글 시작 위치가
+// 들쭉날쭉하던 문제(2026-11-26) 때문에 가변(250~675px)에서 고정으로 바꿨다.
+// 넘치는 부분은 잘리고(cover 크롭), 보이는 위치는 '사진 위치' 슬라이더(image_focus)로 조정한다.
+// image_ratio는 옛 JSON 호환용으로 계속 저장만 하고 높이 계산에는 쓰지 않는다.
+const IMAGE_ZONE_HEIGHT = 620;
 function imageZoneMeta(c) {
   if (!c.image_url) return null;
-  const ratio = c.image_ratio || (1080 / 620);
-  const height = Math.min(Math.max(Math.round(1080 / ratio), 250), 675);
+  const height = IMAGE_ZONE_HEIGHT;
   const pos = c.image_pos === 'bottom' ? 'bottom' : 'top';
   return { height, pos };
 }
@@ -419,15 +423,20 @@ function renderPreview() {
 }
 
 // ---------- Render editor ----------
+// 화면 표시용 이름. 저장되는 JSON의 type, image_overlay 값은 그대로다.
+const TYPE_LABELS = { cover: '커버', quote: '인용', insight: '본문', outro: '아웃트로' };
+const OVERLAY_LABELS = { gradient: '아래로 갈수록 어둡게', dark: '전체 어둡게', light: '전체 밝게', none: '없음' };
 function field(label, value, oninput, opts = {}) {
   const id = 'f_' + Math.random().toString(36).slice(2, 8);
-  const tag = opts.textarea ? `<textarea id="${id}" rows="${opts.rows || 3}">${escapeHtml(value || '')}</textarea>` :
+  const options = opts.select && (value in opts.select ? opts.select : { ...opts.select, [value]: value }); // 목록에 없는 옛 값도 유지
+  const tag = options ? `<select id="${id}">${Object.entries(options).map(([k, name]) => `<option value="${escapeHtml(k)}"${k === value ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}</select>` :
+              opts.textarea ? `<textarea id="${id}" rows="${opts.rows || 3}">${escapeHtml(value || '')}</textarea>` :
               `<input id="${id}" value="${escapeHtml(value || '')}">`;
   setTimeout(() => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('input', (e) => { debouncedPushUndo(); oninput(e.target.value); });
   }, 0);
-  return `<div class="field"><label>${label}</label>${tag}</div>`;
+  return `<div class="field"><label for="${id}">${label}</label>${tag}</div>`;
 }
 
 // dataUrl과 함께 원본 가로/세로 비율(ratio = width/height)도 돌려줌 —
@@ -546,31 +555,31 @@ function renderEditor() {
 
     let fields = '';
     if (c.type === 'cover') {
-      fields += field('kicker', c.kicker, v => { c.kicker = v; renderPreview(); });
-      fields += field('title_lines (한 줄에 하나씩)', (c.title_lines || []).join('\n'),
+      fields += field('상단 문구', c.kicker, v => { c.kicker = v; renderPreview(); });
+      fields += field('제목 (한 줄에 하나씩)', (c.title_lines || []).join('\n'),
         v => { c.title_lines = v.split('\n').filter(Boolean); renderPreview(); }, { textarea: true, rows: 3 });
-      fields += imageField(c, '커버 사진 (선택 — 비우면 컬러 그라데이션)', false);
-      fields += field('image_overlay (gradient | dark | light | none)', c.image_overlay || 'gradient', v => { c.image_overlay = v; renderPreview(); });
-      fields += field('accent_color (이미지 없을 때 사용)', c.accent_color || '#FF5D00', v => { c.accent_color = v; renderPreview(); });
+      fields += imageField(c, '커버 사진 (선택)', false);
+      fields += field('사진 위 음영', c.image_overlay || 'gradient', v => { c.image_overlay = v; renderPreview(); }, { select: OVERLAY_LABELS });
+      fields += field('강조 색상 (사진이 없을 때)', c.accent_color || '#FF5D00', v => { c.accent_color = v; renderPreview(); });
     } else if (c.type === 'quote') {
-      fields += field('body', c.body, v => { c.body = v; renderPreview(); }, { textarea: true, rows: 6 });
+      fields += field('본문', c.body, v => { c.body = v; renderPreview(); }, { textarea: true, rows: 6 });
       fields += imageField(c);
     } else if (c.type === 'insight') {
-      fields += field('headline (선택)', c.headline, v => { c.headline = v; renderPreview(); });
-      fields += field('body', c.body, v => { c.body = v; renderPreview(); }, { textarea: true, rows: 6 });
+      fields += field('소제목 (선택)', c.headline, v => { c.headline = v; renderPreview(); });
+      fields += field('본문', c.body, v => { c.body = v; renderPreview(); }, { textarea: true, rows: 6 });
       fields += imageField(c);
     } else if (c.type === 'outro') {
-      fields += field('body (마무리 본문 — __밑줄__, **볼드**, ==강조== 사용 가능)', c.body || c.title || '', v => { c.body = v; delete c.title; renderPreview(); }, { textarea: true, rows: 5 });
+      fields += field('마무리 본문 (__밑줄__, **볼드**, ==강조==)', c.body || c.title || '', v => { c.body = v; delete c.title; renderPreview(); }, { textarea: true, rows: 5 });
       fields += imageField(c);
     }
 
     item.innerHTML = `
       <div class="card-item__head">
-        <span>#${idx + 1} ${c.type}</span>
+        <span>${idx + 1}. ${TYPE_LABELS[c.type] || escapeHtml(c.type)}</span>
         <div class="card-item__actions">
-          <button class="icon-btn" data-action="up" title="위로">↑</button>
-          <button class="icon-btn" data-action="down" title="아래로">↓</button>
-          <button class="icon-btn icon-btn--danger" data-action="delete" title="삭제">×</button>
+          <button class="icon-btn" data-action="up" title="위로" aria-label="위로">↑</button>
+          <button class="icon-btn" data-action="down" title="아래로" aria-label="아래로">↓</button>
+          <button class="icon-btn icon-btn--danger" data-action="delete" title="삭제" aria-label="삭제">×</button>
         </div>
       </div>
       ${fields}
@@ -589,10 +598,7 @@ function renderEditor() {
   });
 
   if (!state.cards.length) {
-    list.innerHTML = `<div class="ed-empty">
-      <div class="ed-empty-box"><span>🃏</span></div>
-      <p>+ 추가를 눌러<br>카드를 시작하세요</p>
-    </div>`;
+    list.innerHTML = `<div class="ed-empty"><div class="ed-empty-box" aria-hidden="true">＋</div><p>카드를 추가하면 이곳에서 내용을 편집할 수 있습니다.</p></div>`;
   }
 }
 

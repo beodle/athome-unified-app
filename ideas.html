@@ -84,26 +84,34 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
   .brand span{display:none;} .count{display:none;}
 }
 </style>
+<link rel="stylesheet" href="./ui/common.css">
+<link rel="stylesheet" href="./ui/ideas.css">
 </head>
 <body>
-<header class="topbar">
-  <div class="topbar-in">
-    <div class="brand">
-      <img src="https://raw.githubusercontent.com/beodle/athome-assets/main/ATHOME_CI_screen.svg" alt="ATHOME" style="filter:none">
-      <b>채용 콘텐츠</b><div class="sep"></div><span>아이디어 노트</span>
-    </div>
-    <div class="spacer"></div>
-    <span class="count" id="noteCount">0개</span>
-    <button class="btn btn--ghost" id="clearBtn" title="모든 노트 삭제">전체 삭제</button>
-    <button class="btn btn--primary" id="addBtn">＋ 새 노트</button>
-  </div>
+<main class="ideas-page">
+<header class="ideas-intro">
+  <div><h1>아이디어 노트 <span class="count" id="noteCount">0개</span></h1><p class="muted">떠오른 생각을 팀과 공유하고, 필요한 메모를 다시 찾습니다.</p></div>
+  <div class="ideas-actions"><button class="btn" id="deskLink" type="button">콘텐츠 데스크 열기</button><button class="btn btn--primary" id="addBtn" type="button">＋ 새 노트</button></div>
 </header>
+<section class="capture-panel" aria-label="빠른 기록">
+  <label for="quickNote">빠른 기록 <span>본문에 #키워드를 적으면 분류와 검색에 쓰입니다.</span></label>
+  <div class="capture-row"><textarea id="quickNote" rows="2" placeholder="떠오른 생각을 적어보세요. 예: 인터뷰 질문 #채용"></textarea><button class="btn btn--primary" id="quickAdd" type="button">기록하기</button></div>
+</section>
+<section class="ideas-tools" aria-label="노트 보기와 검색">
+  <div class="switch" role="group" aria-label="보기 방식"><button id="viewBoard" class="on" type="button" aria-pressed="true">보드</button><button id="viewList" type="button" aria-pressed="false">목록</button></div>
+  <input id="noteSearch" type="search" aria-label="노트 검색" placeholder="내용과 해시태그 검색">
+  <select id="tagFilter" aria-label="해시태그 필터"><option value="">모든 분류</option></select>
+  <span id="resultCount" class="muted" aria-live="polite"></span>
+  <button class="btn btn--ghost" id="clearBtn" type="button" title="모든 노트 삭제">전체 삭제</button>
+</section>
 
 <div class="board-scroll" id="boardScroll">
   <div class="board" id="board">
     <div class="board-empty" id="boardEmpty"><b>아직 노트가 없어요</b>떠오른 아이디어를 놓치지 말고<br>＋ 새 노트로 바로 남겨보세요</div>
   </div>
 </div>
+<div class="ideas-list panel" id="ideasList" hidden></div>
+</main>
 
 <div class="toast" id="toast"></div>
 
@@ -156,16 +164,25 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
     const entry = pendingWrites.get(id) || { patch:{} };
     Object.assign(entry.patch, patch);
     clearTimeout(entry.timer);
-    entry.timer = setTimeout(()=>{
-      pendingWrites.delete(id);
-      if(!db) return;
-      db.collection('ideaNotes').doc(id).set(entry.patch, { merge:true }).catch(err=>{
-        console.error('[ideas] save failed', err);
-        showToast('저장 실패: 네트워크를 확인해주세요');
-      });
-    }, 200);
+    entry.timer = setTimeout(()=> flushNoteSave(id), 200);
     pendingWrites.set(id, entry);
   }
+  // 대기 중인 쓰기를 바로 내보낸다. 저장에 성공하면 true로 끝나는 Promise를 돌려준다.
+  function flushNoteSave(id){
+    const entry = pendingWrites.get(id);
+    if(!entry) return Promise.resolve(false);
+    cancelPendingSave(id);
+    if(!db) return Promise.resolve(false);
+    return db.collection('ideaNotes').doc(id).set(entry.patch, { merge:true }).then(()=>true, err=>{
+      console.error('[ideas] save failed', err);
+      showToast('저장 실패: 네트워크를 확인해주세요');
+      return false;
+    });
+  }
+  // 다른 메뉴로 이동하면 iframe이 사라져 타이머가 실행되지 않으므로, 화면을 떠날 때 모두 내보낸다.
+  function flushAllSaves(){ [...pendingWrites.keys()].forEach(flushNoteSave); }
+  window.addEventListener('pagehide', flushAllSaves);
+  document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') flushAllSaves(); });
   function cancelPendingSave(id){
     const entry = pendingWrites.get(id);
     if(entry){ clearTimeout(entry.timer); pendingWrites.delete(id); }
@@ -183,7 +200,64 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
   function updateEmptyState(){
     boardEmpty.style.display = notesById.size ? 'none' : 'block';
     noteCountEl.textContent = notesById.size + '개';
+    renderIndex();
   }
+
+  const noteSearch = document.getElementById('noteSearch');
+  const tagFilter = document.getElementById('tagFilter');
+  const ideasList = document.getElementById('ideasList');
+  let view = 'board';
+  const tagsOf = text => [...new Set((text || '').match(/#[^\s#]+/gu) || [])];
+  function renderIndex(){
+    const tags = [...new Set([...notesById.values()].flatMap(n => tagsOf(n.text)))].sort((a,b)=>a.localeCompare(b,'ko'));
+    const selected = tagFilter.value;
+    tagFilter.replaceChildren(new Option('모든 분류',''), ...tags.map(t=>new Option(t,t)));
+    tagFilter.value = tags.includes(selected) ? selected : '';
+    const query = noteSearch.value.trim().toLocaleLowerCase();
+    const shown = [...notesById.values()].filter(n => (!query || (n.text||'').toLocaleLowerCase().includes(query)) && (!tagFilter.value || tagsOf(n.text).includes(tagFilter.value)));
+    document.getElementById('resultCount').textContent = `${shown.length}개 표시`;
+    // 편집 중인 노트는 조건에서 벗어나도 입력이 끊기지 않게 보드에 남긴다
+    const visibleIds = new Set(shown.map(n=>n.id));
+    elsById.forEach((el,id)=>{ el.hidden = !visibleIds.has(id) && !el.contains(document.activeElement); });
+    ideasList.replaceChildren();
+    if (!shown.length) { const empty=document.createElement('div'); empty.className='empty'; empty.textContent=notesById.size ? '검색 결과가 없습니다.' : '아직 노트가 없습니다. 위에서 첫 아이디어를 기록해보세요.'; ideasList.appendChild(empty); return; }
+    shown.sort((a,b)=>(b.z||0)-(a.z||0)).forEach(n=>{
+      const row=document.createElement('button'); row.type='button'; row.className='idea-row';
+      const dot=document.createElement('span'); dot.className='idea-dot'; dot.style.background=n.color;
+      const body=document.createElement('span'); body.className='idea-summary'; body.textContent=(n.text||'빈 노트').trim()||'빈 노트';
+      const meta=document.createElement('span'); meta.className='idea-tags'; meta.textContent=tagsOf(n.text).join('  ') || '미분류';
+      row.append(dot,body,meta); row.addEventListener('click',()=>{setView('board'); const el=elsById.get(n.id); if(el){boardScroll.scrollTo({left:Math.max(0,n.x-40),top:Math.max(0,n.y-30)}); el.querySelector('.note-body')?.focus();}});
+      ideasList.appendChild(row);
+    });
+  }
+  function setView(next){
+    view=next; const boardVisible=next==='board';
+    boardScroll.hidden=!boardVisible; ideasList.hidden=boardVisible;
+    document.getElementById('viewBoard').classList.toggle('on',boardVisible);
+    document.getElementById('viewList').classList.toggle('on',!boardVisible);
+    document.getElementById('viewBoard').setAttribute('aria-pressed',boardVisible);
+    document.getElementById('viewList').setAttribute('aria-pressed',!boardVisible);
+    renderIndex();
+  }
+  document.getElementById('viewBoard').addEventListener('click',()=>setView('board'));
+  document.getElementById('viewList').addEventListener('click',()=>setView('list'));
+  noteSearch.addEventListener('input',renderIndex); tagFilter.addEventListener('change',renderIndex);
+  document.getElementById('deskLink').addEventListener('click',()=>{ parent.location.hash='/content-desk'; });
+  function clearFilters(){ noteSearch.value=''; tagFilter.value=''; }
+  const quickNote = document.getElementById('quickNote');
+  function quickCapture(){
+    const value = quickNote.value.trim();
+    if(!value){ quickNote.focus(); return; }
+    if(!db){ showToast('아직 연결 중입니다. 잠시 뒤 다시 기록해주세요'); return; } // 저장되지 않을 때 입력을 지우지 않는다
+    clearFilters();
+    const el = addNote(null,null,value);
+    if(view==='board') el.scrollIntoView({block:'nearest',inline:'nearest'});
+    quickNote.value=''; quickNote.focus({preventScroll:true});
+    showToast('저장하는 중입니다');
+    flushNoteSave(el.dataset.id).then(saved=>{ if(saved) showToast('기록했습니다'); });
+  }
+  document.getElementById('quickAdd').addEventListener('click',quickCapture);
+  quickNote.addEventListener('keydown',e=>{ if(e.key==='Enter' && (e.metaKey||e.ctrlKey) && !e.isComposing){ e.preventDefault(); quickCapture(); } });
 
   function renderNote(data){
     const el = document.createElement('div');
@@ -235,12 +309,13 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
     body.dataset.ph = '아이디어를 적어보세요…';
     body.textContent = data.text || '';
     body.addEventListener('focus', ()=> markActive(data.id));
-    body.addEventListener('blur', ()=> clearActive(data.id));
+    body.addEventListener('blur', ()=>{ clearActive(data.id); setTimeout(renderIndex, 0); }); // 편집이 끝나면 검색 조건을 다시 적용
     body.addEventListener('input', ()=>{
       // contenteditable에서 엔터로 만든 줄바꿈은 <div>/<br> 같은 별도 블록으로 들어가서
       // textContent로 읽으면 그 경계가 사라져 여러 줄이 한 줄로 합쳐져 저장된다.
       // innerText는 화면에 보이는 줄바꿈을 그대로 '\n'으로 반영해줘서 이 문제가 없다.
       data.text = body.innerText;
+      renderIndex();
       markActive(data.id);
       scheduleNoteSave(data.id, { text: data.text });
     });
@@ -281,6 +356,7 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
     // resize persistence (CSS resize handle, bottom-right)
     const ro = new ResizeObserver(entries=>{
       const r = entries[0].contentRect;
+      if(!r.width || !r.height) return; // 목록 보기나 필터로 숨긴 상태의 0 크기는 저장하지 않는다
       if(Math.round(r.width)!==data.w || Math.round(r.height)!==data.h){
         data.w = Math.round(r.width);
         data.h = Math.round(r.height);
@@ -350,7 +426,7 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
     if(swatchPop){ swatchPop.remove(); swatchPop = null; }
   }
 
-  function addNote(x, y){
+  function addNote(x, y, text=''){
     const scroll = boardScroll;
     const col = notesById.size % 6;
     const row = Math.floor(notesById.size / 6);
@@ -360,18 +436,20 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
       id: uid(), x: px, y: py, w: 220, h: 190,
       color: COLORS[notesById.size % COLORS.length],
       rot: Number((Math.random() * 6 - 3).toFixed(1)),
-      text: '', z: ++zTop
+      text, z: ++zTop
     };
     notesById.set(data.id, data);
     const el = renderNote(data);
     updateEmptyState();
     scheduleNoteSave(data.id, data); // 최초 생성 — 전체 필드를 그대로 저장
     requestAnimationFrame(()=>{
+      if(view!=='board' || text) return;
       el.querySelector('.note-body').focus();
     });
+    return el;
   }
 
-  document.getElementById('addBtn').addEventListener('click', ()=> addNote());
+  document.getElementById('addBtn').addEventListener('click', ()=>{ clearFilters(); setView('board'); addNote(); });
   document.getElementById('clearBtn').addEventListener('click', ()=>{
     if(!notesById.size) return;
     if(!confirm('노트 ' + notesById.size + '개를 모두 삭제할까요? 되돌릴 수 없어요.')) return;
@@ -393,6 +471,7 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
   boardScroll.addEventListener('dblclick', (e)=>{
     if(e.target !== boardScroll && e.target !== board) return;
     const rect = board.getBoundingClientRect();
+    clearFilters();
     addNote(e.clientX - rect.left - 60, e.clientY - rect.top - 20);
   });
 
@@ -400,6 +479,7 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
     snapshot.docChanges().forEach(change=>{
       const id = change.doc.id;
       if(change.type === 'removed'){
+        cancelPendingSave(id); // 대기 중이던 내 변경이 삭제된 노트를 되살리지 않게 한다
         removeNoteDom(id); // 다른 사람이 삭제한 노트 반영
         return;
       }

@@ -6,6 +6,7 @@
   <link rel="dns-prefetch" href="https://www.gstatic.com">
   <link rel="dns-prefetch" href="https://accounts.google.com">
   <script src="./auth.js"></script>
+  <script src="./ui/icons.js"></script>
   <script>window.__athomeNeedsFirestore__ = true;</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -53,7 +54,6 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
 .card-h .t{font-size:14.5px;font-weight:800;}
 .card-h .sub{font-size:11.5px;color:var(--text-4);margin-left:auto;}
 button:focus-visible,
-.quick-link:focus-visible,
 .ov-note:focus-visible{
   outline:2px solid var(--accent);
   outline-offset:2px;
@@ -71,15 +71,6 @@ button:focus-visible,
 .kpi-sub{margin-top:6px;font-size:12px;font-weight:600;color:var(--text-4);}
 .cmp{display:inline-flex;align-items:center;gap:3px;margin-top:7px;font-size:11px;font-weight:700;}
 .cmp.up{color:var(--up);} .cmp.down{color:var(--down);} .cmp.flat{color:var(--text-4);}
-.quick-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px;}
-.quick-link{display:flex;align-items:center;gap:10px;min-height:52px;padding:10px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg-card);box-shadow:var(--shadow);color:var(--text-2);text-decoration:none;transition:transform .14s,border-color .14s,color .14s;}
-.quick-link:hover{transform:translateY(-1px);border-color:var(--border-2);color:var(--text-1);}
-.quick-icon{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--accent-light);color:var(--accent);font-size:13px;font-weight:900;flex-shrink:0;}
-.quick-copy{min-width:0;}
-.quick-copy b{display:block;font-size:12.5px;line-height:1.35;color:var(--text-1);}
-.quick-copy span{display:block;font-size:11px;font-weight:600;color:var(--text-4);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-@media(max-width:900px){.quick-strip{grid-template-columns:repeat(2,1fr);}}
-@media(max-width:520px){.quick-strip{grid-template-columns:1fr;}}
 
 .ov-body{display:grid;grid-template-columns:1.7fr 1fr;gap:16px;margin-top:16px;align-items:start;}
 @media (max-width:860px){.ov-body{grid-template-columns:1fr;}}
@@ -142,60 +133,24 @@ button:focus-visible,
   --shadow:0 1px 2px rgba(40,30,20,.03),0 3px 14px rgba(40,30,20,.035);
 }
 </style>
+<link rel="stylesheet" href="./ui/common.css">
+<link rel="stylesheet" href="./ui/home.css">
 </head>
 <body>
 
-<header class="topbar">
-  <div class="topbar-in">
-    <div class="brand">
-      <img src="https://raw.githubusercontent.com/beodle/athome-assets/main/ATHOME_CI_screen.svg" alt="ATHOME" style="filter:none">
-      <b>채용 콘텐츠</b><div class="sep"></div><span>홈</span>
-    </div>
-    <div class="spacer"></div>
-    <span id="lastUpd" class="last-upd"></span>
+<main class="wrap">
+  <div class="heading"><div class="row"><h1>홈</h1><span id="dayInfo" class="muted"></span></div><button class="primary" id="addSchedule">＋ 일정 추가</button></div>
+  <div class="cols" id="summary"></div>
+  <div class="section"><h2>발행 일정 <span class="tag" id="scheduleCount">—</span></h2><div class="filters"><select id="schedulePeriod" aria-label="일정 기간"><option value="upcoming">앞으로 2주</option><option value="current">이번 주</option><option value="next">다음 주</option><option value="previous">지난주</option><option value="month">이번 달</option><option value="today">오늘</option></select><select id="scheduleChannel" aria-label="일정 채널"><option value="">전체 채널</option></select><div class="switch"><button type="button" id="viewList" class="on" aria-label="목록 보기"></button><button type="button" id="viewGrid" aria-label="카드 보기"></button></div></div></div>
+  <div class="panel" id="schedule"><div class="empty">일정을 불러오는 중입니다.</div></div>
+  <div class="section"><h2>채널 성과</h2><button class="plain" id="openDashboard">성과 대시보드 →</button></div><div id="lastUpd" class="muted"></div>
+  <div class="kpis cols" id="kpiTiles">
+    <div class="kpi"><div class="kpi-top"><span class="kpi-label">링크드인 팔로워</span><span class="kpi-spark"></span></div><div class="kpi-val">—</div><span class="cmp"></span><div class="kpi-sub">최근 수집값, 4주 전 대비</div></div>
+    <div class="kpi"><div class="kpi-top"><span class="kpi-label">링크드인 노출</span><span class="kpi-spark"></span></div><div class="kpi-val">—</div><span class="cmp"></span><div class="kpi-sub">이번 달 합계, 전월 동기간 대비</div></div>
+    <div class="kpi"><div class="kpi-top"><span class="kpi-label">블로그 조회</span><span class="kpi-spark"></span></div><div class="kpi-val">—</div><span class="cmp"></span><div class="kpi-sub">이번 달 합계, 전월 동기간 대비</div></div>
   </div>
-</header>
-
-<div class="wrap">
-  <div class="kpis" id="kpiTiles">
-    <div class="kpi"><div class="kpi-top"><span class="kpi-label">LINKEDIN 팔로워</span><span class="kpi-spark"></span></div><div class="kpi-val">—</div><span class="cmp"></span></div>
-    <div class="kpi"><div class="kpi-top"><span class="kpi-label">LINKEDIN 노출</span><span class="kpi-spark"></span></div><div class="kpi-val">—</div><div class="kpi-sub">이번 달 합계</div><span class="cmp"></span></div>
-    <div class="kpi"><div class="kpi-top"><span class="kpi-label">블로그 조회</span><span class="kpi-spark"></span></div><div class="kpi-val">—</div><div class="kpi-sub">이번 달 합계</div><span class="cmp"></span></div>
-  </div>
-
-  <nav class="quick-strip" aria-label="채용 콘텐츠 제작 바로가기">
-    <a class="quick-link" href="#/calendar" onclick="navigateTo('calendar'); return false;">
-      <span class="quick-icon">1</span><span class="quick-copy"><b>발행 일정 확인</b><span>이번 3주 콘텐츠 흐름 보기</span></span>
-    </a>
-    <a class="quick-link" href="#/utm" onclick="navigateTo('utm'); return false;">
-      <span class="quick-icon">2</span><span class="quick-copy"><b>추적 링크 만들기</b><span>채널별 UTM 문법 적용</span></span>
-    </a>
-    <a class="quick-link" href="#/cardnews" onclick="navigateTo('cardnews'); return false;">
-      <span class="quick-icon">3</span><span class="quick-copy"><b>카드뉴스 제작</b><span>PNG/PDF로 바로 내보내기</span></span>
-    </a>
-  </nav>
-
-  <div class="ov-body">
-    <div class="ov-main">
-      <section class="card">
-        <div class="card-h"><span class="t">이번 3주 발행 흐름</span><span class="sub" id="ovCalSub"></span></div>
-        <div class="ov-cal">
-          <div class="ov-cal-labels"><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span></div>
-          <div class="ov-cal-weeks" id="ovCalWeeks"></div>
-        </div>
-      </section>
-
-    </div>
-
-    <div class="ov-side">
-      <aside class="card">
-        <div class="card-h"><span class="t">콘텐츠 씨앗</span><button class="ov-add-btn" onclick="navigateTo('ideas')">+ 아이디어 추가</button></div>
-        <div class="ov-ideas-board" id="ovIdeasBoard"></div>
-      </aside>
-    </div>
-  </div>
-</div>
-
+  <div class="section"><h2>아이디어 노트</h2><button class="plain" id="openIdeas">공유 보드 열기 →</button></div><div class="card"><div class="ov-ideas-board" id="ovIdeasBoard"></div></div>
+</main>
 <script>
 const PRESET_COLORS = { '링크드인': '#4A77B5', '블로그': '#059669', '팟캐스트': '#E08A4F', '보도자료': '#1A1A1A', '기타': '#6B7280' };
 const FALLBACK_PALETTE = ['#2563EB','#059669','#7C3AED','#B45309','#DB2777','#0891B2'];
@@ -228,7 +183,7 @@ function badge(m){
   if (!m) return '';
   const a = m.dir === 'up' ? '▲' : m.dir === 'down' ? '▼' : '―';
   const p = m.pct != null ? ` ${m.pct >= 0 ? '+' : ''}${m.pct.toFixed(1)}%` : '';
-  return `<span class="cmp ${m.dir}">${a}${p} vs 직전</span>`;
+  return `<span class="cmp ${m.dir}">${a}${p}</span>`;
 }
 
 function ymd(d){
@@ -312,103 +267,68 @@ async function loadKpis(){
   const blogSum = prorateSum(baked, weeks, 'blog_pageviews', monthStart, todayUTC);
   const prevBlogSum = prorateSum(baked, weeks, 'blog_pageviews', lastMonthStart, lastMonthSameEnd) || null;
 
+  const hasThisMonth = field => weeks.some(w => { const monday=weekMonday(w); return baked[w][field]!=null && monday<=todayUTC && monday.getTime()+6*864e5>=monthStart.getTime(); });
+  const available = [weeks.length>0&&baked[weeks[weeks.length-1]].followers!=null,hasThisMonth('impressions'),hasThisMonth('blog_pageviews')];
   const tiles = [
-    { val: latestFollowers, mom: mom(latestFollowers, prevFollowers), spk: spk8.map(w => baked[w].followers || 0) },
-    { val: impSum, mom: mom(impSum, prevImpSum), spk: spk8.map(w => baked[w].impressions || 0) },
-    { val: blogSum, mom: mom(blogSum, prevBlogSum), spk: spk8.map(w => baked[w].blog_pageviews || 0) },
+    { val: latestFollowers, mom: mom(latestFollowers, prevFollowers), spk: spk8.map(w => baked[w].followers).filter(v => v != null) },
+    { val: impSum, mom: mom(impSum, prevImpSum), spk: spk8.map(w => baked[w].impressions).filter(v => v != null) },
+    { val: blogSum, mom: mom(blogSum, prevBlogSum), spk: spk8.map(w => baked[w].blog_pageviews).filter(v => v != null) },
   ];
 
   document.querySelectorAll('#kpiTiles .kpi').forEach((el, i) => {
     const t = tiles[i];
-    el.querySelector('.kpi-val').textContent = fmt(t.val);
-    el.querySelector('.kpi-spark').innerHTML = spark(t.spk);
-    el.querySelector('.cmp').outerHTML = badge(t.mom) || '<span class="cmp"></span>';
+    el.querySelector('.kpi-val').textContent = available[i] ? fmt(t.val) : '—';
+    el.querySelector('.kpi-spark').innerHTML = available[i] ? spark(t.spk) : '';
+    el.querySelector('.cmp').outerHTML = available[i] ? (badge(t.mom) || '<span class="cmp"></span>') : '<span class="cmp"></span>';
     const subEl = el.querySelector('.kpi-sub');
-    if (subEl) subEl.textContent = `이번 달 1~${daysElapsed}일 합계`;
+    if (subEl && i > 0) subEl.textContent = `이번 달 1~${now.getDate()}일 일수 비례 추정 합계, 전월 동기간 대비`;
   });
 
   const summary = await db.collection('dashboardMeta').doc('summary').get();
   if (summary.exists && summary.data().last_updated) {
-    document.getElementById('lastUpd').textContent = '⟳ ' + summary.data().last_updated;
+    document.getElementById('lastUpd').textContent = '최근 업데이트 ' + summary.data().last_updated;
   }
 }
 
 /* ════════ 이번 주 콘텐츠 일정 ════════ */
-async function loadWeekCalendar(){
-  const db = window.__athomeDb__;
-  const snap = await db.collection('calendarEvents').get();
-  const events = snap.docs.map(doc => doc.data());
-
-  const channelColors = {};
-  let paletteIdx = 0;
-  const channels = [...new Set([...Object.keys(PRESET_COLORS), ...events.map(e => e.channel).filter(Boolean)])];
-  channels.forEach(ch => { channelColors[ch] = PRESET_COLORS[ch] || FALLBACK_PALETTE[paletteIdx++ % FALLBACK_PALETTE.length]; });
-
-  const thisMonday = mondayOfThisWeek();
-  const todayStr = ymd(new Date());
-  const weekOffsets = [-1, 0, 1];
-  const weekLabel = { '-1': '지난주', '0': '이번주', '1': '다음주' };
-
-  const weeksBox = document.getElementById('ovCalWeeks');
-  weeksBox.innerHTML = '';
-  let rangeStart = null, rangeEnd = null;
-
-  weekOffsets.forEach(offset => {
-    const monday = new Date(thisMonday);
-    monday.setDate(thisMonday.getDate() + offset * 7);
-    const days = [0,1,2,3,4].map(i => { const d = new Date(monday); d.setDate(monday.getDate()+i); return d; });
-    if (!rangeStart) rangeStart = days[0];
-    rangeEnd = days[4];
-
-    const weekBlock = document.createElement('div');
-    weekBlock.className = 'ov-cal-week' + (offset === 0 ? ' current' : '');
-
-    const label = document.createElement('div');
-    label.className = 'ov-cal-week-label';
-    label.textContent = `${weekLabel[offset]} · ${days[0].getMonth()+1}/${days[0].getDate()} ~ ${days[4].getMonth()+1}/${days[4].getDate()}`;
-    weekBlock.appendChild(label);
-
-    const grid = document.createElement('div');
-    grid.className = 'ov-cal-grid';
-    days.forEach(d => {
-      const dateStr = ymd(d);
-      const dayEvents = events.filter(e => e.date === dateStr);
-      const cell = document.createElement('div');
-      cell.className = 'ov-cal-cell' + (dateStr === todayStr ? ' today' : '');
-
-      const daynum = document.createElement('span');
-      daynum.className = 'ov-cal-daynum';
-      daynum.textContent = d.getDate();
-      cell.appendChild(daynum);
-
-      dayEvents.slice(0, 2).forEach(ev => {
-        const color = channelColors[ev.channel] || '#888';
-        const chip = document.createElement('span');
-        chip.className = 'ov-cal-chip';
-        chip.style.background = color + '20';
-        chip.style.color = color;
-        chip.textContent = `${ev.channel || ''} · ${ev.title || ''}`;
-        chip.title = ev.title || '';
-        chip.addEventListener('click', () => navigateTo('calendar'));
-        cell.appendChild(chip);
-      });
-      if (dayEvents.length > 2) {
-        const more = document.createElement('span');
-        more.className = 'ov-cal-more';
-        more.textContent = `+${dayEvents.length - 2}건 더`;
-        cell.appendChild(more);
-      }
-      grid.appendChild(cell);
-    });
-
-    weekBlock.appendChild(grid);
-    weeksBox.appendChild(weekBlock);
-  });
-
-  const sub = document.getElementById('ovCalSub');
-  sub.textContent = `${rangeStart.getMonth()+1}/${rangeStart.getDate()} ~ ${rangeEnd.getMonth()+1}/${rangeEnd.getDate()}`;
+let scheduleEvents=[];
+let scheduleGrid=false;
+function dateShift(date,days){const d=new Date(date);d.setDate(d.getDate()+days);return ymd(d)}
+function scheduleRange(key,event){
+  const today=new Date(),day=ymd(today),mon=mondayOfThisWeek(),week=ymd(mon);
+  if(key==='today')return event.date===day;
+  if(key==='current')return event.date>=week&&event.date<dateShift(mon,7);
+  if(key==='next')return event.date>=dateShift(mon,7)&&event.date<dateShift(mon,14);
+  if(key==='previous')return event.date>=dateShift(mon,-7)&&event.date<week;
+  if(key==='month')return event.date?.startsWith(day.slice(0,7));
+  return event.date>=day&&event.date<dateShift(today,14);
 }
-
+function scheduleRoute(row){
+  const target='#/calendar?'+(row==null?'add=1':'edit='+encodeURIComponent(row));
+  if(parent!==window){parent.location.hash=target;}else location.hash=target;
+}
+function renderSchedule(){
+  const key=document.getElementById('schedulePeriod').value,ch=document.getElementById('scheduleChannel').value;
+  const list=scheduleEvents.filter(e=>e.date&&scheduleRange(key,e)&&(!ch||e.channel===ch)).sort((a,b)=>a.date.localeCompare(b.date)||String(a.title||'').localeCompare(String(b.title||''),'ko'));
+  document.getElementById('scheduleCount').textContent=list.length+'건';
+  const box=document.getElementById('schedule');box.className=scheduleGrid?'schedule-grid':'panel';box.replaceChildren();
+  document.getElementById('viewList').classList.toggle('on',!scheduleGrid);document.getElementById('viewGrid').classList.toggle('on',scheduleGrid);
+  if(!list.length){box.innerHTML='<p class="empty">이 기간에 해당하는 일정이 없습니다.</p>';return;}
+  if(!scheduleGrid){const labels=document.createElement('div');labels.className='line labels schedule-line';labels.innerHTML='<span>콘텐츠</span><span>채널</span><span>발행일</span><span>일정</span><span></span>';box.append(labels);}
+  const colors={'링크드인':'blue','블로그':'green','팟캐스트':'amber','보도자료':'purple'},icons={'링크드인':'in','블로그':'doc','팟캐스트':'mic','보도자료':'mail','기타':'book'};
+  for(const e of list){const date=new Date(e.date+'T00:00:00'),diff=Math.round((date-new Date(ymd(new Date())+'T00:00:00'))/864e5),button=document.createElement('button');button.type='button';button.className='line schedule-line';button.setAttribute('aria-label',e.title+' 일정 편집');button.onclick=()=>scheduleRoute(e._rowIndex);
+    const title=document.createElement('span');title.className='row schedule-title';title.innerHTML='<span class="square '+(colors[e.channel]||'')+'">'+icon(icons[e.channel]||'doc',20)+'</span><b></b>';title.lastChild.textContent=e.title||'제목 없음';const channel=document.createElement('span');channel.className='tag channel-tag '+(colors[e.channel]||'');channel.textContent=e.channel||'채널 미정';const day=document.createElement('span');day.className='date-col';day.textContent=(date.getMonth()+1)+'. '+date.getDate()+' ('+'일월화수목금토'[date.getDay()]+')';const due=document.createElement('span');due.className='due '+(diff>=0&&diff<=1?'urgent':'muted');due.textContent=diff<0?'지난 일정':diff===0?'오늘':diff===1?'내일':'D-'+diff;button.append(title,channel,day,due);button.insertAdjacentHTML('beforeend',icon('pen',16));box.append(button);}
+}
+async function loadWeekCalendar(){
+ const db=window.__athomeDb__,snap=await db.collection('calendarEvents').get();
+ scheduleEvents=snap.docs.map(doc=>({ ...doc.data(),_rowIndex:Number(doc.id)}));
+ const channels=[...new Set(scheduleEvents.map(e=>e.channel).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
+ const channel=document.getElementById('scheduleChannel');channel.length=1;channels.forEach(ch=>channel.add(new Option(ch,ch)));
+ const cards=[['이번 주 일정','current'],['이번 달 일정','month'],['다음 주 일정','next']];
+ document.getElementById('summary').innerHTML=cards.map(([label,key],i)=>'<button class="summary" type="button" data-period="'+key+'"><span><span class="row">'+icon(['tasks','folder','date'][i],18)+label+'</span><strong>'+scheduleEvents.filter(e=>e.date&&scheduleRange(key,e)).length+'</strong> 건</span>'+art(i)+'</button>').join('');
+ document.querySelectorAll('.summary').forEach(b=>b.onclick=()=>{document.getElementById('schedulePeriod').value=b.dataset.period;channel.value='';renderSchedule();});
+ document.getElementById('dayInfo').textContent='오늘 일정 '+scheduleEvents.filter(e=>e.date&&scheduleRange('today',e)).length+'건';renderSchedule();
+}
 /* ════════ 최근 아이디어 ════════ */
 async function loadLatestIdeas(){
   const db = window.__athomeDb__;
@@ -425,7 +345,8 @@ async function loadLatestIdeas(){
     return;
   }
   notes.forEach(n => {
-    const note = document.createElement('div');
+    const note = document.createElement('button');
+    note.type='button';
     note.className = 'ov-note';
     note.style.setProperty('--r', (n.rot || 0) + 'deg');
     note.style.background = n.color || '#FFE38F';
@@ -437,12 +358,21 @@ async function loadLatestIdeas(){
 
 async function init(){
   try {
-    await Promise.all([loadKpis(), loadWeekCalendar(), loadLatestIdeas()]);
+    const results=await Promise.allSettled([loadKpis(), loadWeekCalendar(), loadLatestIdeas()]);
+    if(results[0].status==='rejected')document.querySelectorAll('#kpiTiles .kpi-sub').forEach(el=>el.textContent='성과를 불러오지 못했습니다.');
+    if(results[1].status==='rejected')document.getElementById('schedule').innerHTML='<p class="empty">일정을 불러오지 못했습니다.</p>';
+    if(results[2].status==='rejected')document.getElementById('ovIdeasBoard').innerHTML='<p class="empty">아이디어를 불러오지 못했습니다.</p>';
+    results.filter(r=>r.status==='rejected').forEach(r=>console.error('[overview] load failed',r.reason));
   } catch (e) {
+    document.getElementById('schedule').innerHTML='<p class="empty">일정을 불러오지 못했습니다.</p>';
     console.error('[overview] load failed', e);
   }
 }
 
+document.getElementById('addSchedule').onclick=()=>scheduleRoute(null);
+document.getElementById('openDashboard').onclick=()=>navigateTo('dashboard');
+document.getElementById('openIdeas').onclick=()=>navigateTo('ideas');
+document.getElementById('schedulePeriod').onchange=renderSchedule;document.getElementById('scheduleChannel').onchange=renderSchedule;document.getElementById('viewList').innerHTML=icon('list',18);document.getElementById('viewGrid').innerHTML=icon('home',18);document.getElementById('viewList').onclick=()=>{scheduleGrid=false;renderSchedule()};document.getElementById('viewGrid').onclick=()=>{scheduleGrid=true;renderSchedule()};
 if (window.__athomeUser__) init();
 document.addEventListener('athome-auth-ready', init);
 </script>

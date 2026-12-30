@@ -164,28 +164,22 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
 }
 @media print{ .topbar,.btn{display:none;} .card,.channel-card{box-shadow:none;break-inside:avoid;} body{background:#fff;} }
 </style>
+<link rel="stylesheet" href="./ui/common.css">
+<link rel="stylesheet" href="./ui/dash.css">
 </head>
 <body>
 <div class="stale" id="stale"></div>
 
-<!-- TOPBAR -->
-<header class="topbar">
-  <div class="topbar-in">
-    <div class="brand">
-      <img src="https://raw.githubusercontent.com/beodle/athome-assets/main/ATHOME_CI_screen.svg" alt="ATHOME" style="filter:none">
-      <b>채용 콘텐츠</b><div class="sep"></div><span>성과 대시보드</span>
-    </div>
-    <div class="spacer"></div>
-    <div class="range">
-      <div class="seg-group">
+<main class="wrap"><div class="heading"><h1>성과 대시보드</h1><button type="button" onclick="exportWithData()">↓ 데이터 내보내기</button></div><div class="dashboard-toolbar"><span id="lastUpd" class="muted"></span><div class="range">
+      <div class="seg-group switch">
         <button data-range="1w" onclick="setRange('1w')">1주</button>
         <button data-range="4w" onclick="setRange('4w')">4주</button>
         <button data-range="8w" onclick="setRange('8w')">8주</button>
         <button data-range="12w" onclick="setRange('12w')">12주</button>
       </div>
-      <button class="range-nav" id="prevBtn" onclick="shiftRange(-1)" title="이전 기간">←</button>
-      <button class="range-trigger" onclick="toggleRange(event)">📅 <span id="rangeLabel">—</span> <span class="range-caret">▾</span></button>
-      <button class="range-nav" id="nextBtn" onclick="shiftRange(1)" title="다음 기간">→</button>
+      <button class="range-nav" id="prevBtn" onclick="shiftRange(-1)" aria-label="이전 기간">←</button>
+      <button class="range-trigger" onclick="toggleRange(event)"><span id="rangeLabel">—</span> <span class="range-caret">▾</span></button>
+      <button class="range-nav" id="nextBtn" onclick="shiftRange(1)" aria-label="다음 기간">→</button>
       <div class="range-menu" id="rangeMenu" onclick="event.stopPropagation()">
         <button data-range="tm" onclick="setMonthRange(0)">이번 달</button>
         <button data-range="lm" onclick="setMonthRange(-1)">지난 달</button>
@@ -197,21 +191,8 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
         </div>
       </div>
     </div>
-    <span id="lastUpd" class="last-upd" title=""></span>
-    <div class="actions">
-      <div class="more">
-        <button class="btn btn--icon" onclick="toggleMore(event)" title="더보기">⋯</button>
-        <div class="range-menu more-menu" id="moreMenu" onclick="event.stopPropagation()">
-          <button onclick="closeMore();exportWithData()">↓ 데이터 내보내기</button>
-        </div>
-      </div>
-    </div>
-  </div>
-</header>
-
-<main class="wrap">
-
-  <!-- 오픈 포지션 (career.athomecorp.com 실시간 미러링 — 기간 필터와 무관한 현재 상태) -->
+</div>
+<!-- 오픈 포지션 (career.athomecorp.com 실시간 미러링 — 기간 필터와 무관한 현재 상태) -->
   <a href="https://career.athomecorp.com/recruit" target="_blank" class="status-bar" id="openPosCard">
     <span class="sb-left"><span class="sb-dot"></span>실시간 · 지금 오픈된 포지션</span>
     <span class="sb-right">
@@ -221,11 +202,12 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
     </span>
   </a>
 
+  <div class="section between"><h2>채널별 성과</h2><div class="switch channel-filter" id="channels"><button type="button" class="on">전체</button><button type="button">채용사이트</button><button type="button">블로그</button><button type="button">링크드인</button></div></div><p class="muted">직전 기간 대비 증감과 주별 추이입니다. 팔로워는 기간 말 기준이며 목표 달성률은 최신 기록을 따릅니다.</p>
   <!-- 채널별 카드 — 채용사이트/블로그/링크드인은 서로 다른 GA4 속성(리퍼럴 외엔 사용자 단위로
        연결 안 됨)이라, 채널 간 파생 비율(예: "블로그 대비 방문 전환율")은 만들지 않는다.
        각 카드는 자기 채널 안에서만 계산되는 지표로 완전히 독립적으로 둔다. -->
   <section class="sec" id="secChannels" style="margin-top:24px">
-    <div class="channel-cards">
+    <div class="channel-cards cols">
       <div class="channel-card">
         <div class="channel-card-head"><span class="channel-card-dot" style="background:var(--ga4)"></span><span class="channel-card-name">채용사이트</span><span class="channel-card-sub">GA4</span></div>
         <div class="channel-body" id="cardRecruit"></div>
@@ -235,11 +217,13 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
         <div class="channel-body" id="cardBlog"></div>
       </div>
       <div class="channel-card">
-        <div class="channel-card-head"><span class="channel-card-dot" style="background:var(--li)"></span><span class="channel-card-name">LinkedIn</span><span class="channel-card-sub">Community Management API</span></div>
+        <div class="channel-card-head"><span class="channel-card-dot" style="background:var(--li)"></span><span class="channel-card-name">LinkedIn</span><span class="channel-card-sub">LinkedIn API</span></div>
         <div class="channel-body" id="cardLinkedin"></div>
       </div>
     </div>
   </section>
+  <div class="section between"><h2 class="row">링크드인 게시물 <span class="tag" id="postCount">—</span></h2></div><p class="muted">선택한 기간에 게시한 콘텐츠의 수집 시점 누적 실적</p>
+  <div class="panel posts-table"><div class="line labels"><span>게시물</span><span>게시일</span><span>노출</span><span>클릭</span><span>반응</span></div><div id="posts" class="empty">기록을 불러오는 중입니다.</div></div>
 </main>
 
 <div class="toast" id="toast"></div>
@@ -259,6 +243,7 @@ let range={mode:'4w',offset:0,start:null,end:null};
 // Firestore(dashboardWeekly/dashboardMeta)에 직접 쓰고, 여기서는 로그인한 사용자만 읽을 수
 // 있는 그 Firestore 데이터를 읽어온다.
 async function loadData(){
+  if(typeof __BAKED_DATA__!=='undefined'){DB={...__BAKED_DATA__};__LAST_UPDATED__=DB.__last_updated__||'—';return;}
   // 수동 입력·파일 임포트 기능 제거됨(2026-07-06) — 데이터는 전부 API 자동수집(baked)
   // 과거 로컬 저장분은 청소만 (옛 스냅샷이 최신 데이터를 덮던 오염원)
   try{localStorage.removeItem('athome-recruit-v2');localStorage.removeItem('athome-recruit-manual-v3');}catch{}
@@ -350,11 +335,11 @@ function render(){
   const fixed=range.mode==='all'||range.mode==='custom';
   $('#prevBtn').disabled=fixed||fi<=0; $('#nextBtn').disabled=fixed||li>=ws.length-1;
   document.querySelectorAll('[data-range]').forEach(b=>b.classList.toggle('on',b.dataset.range===range.mode));
-  renderChannelCards(R);
+  renderChannelCards(R);enhanceDashboard(R);
 }
 
 /* ── 공통 빌더 ── */
-function badge(m){if(!m)return'';const a=m.dir==='up'?'▲':m.dir==='down'?'▼':'―';const p=m.pct!=null?` ${m.pct>=0?'+':''}${m.pct.toFixed(1)}%`:'';return `<span class="cmp ${m.dir}">${a}${p} vs 직전</span>`;}
+function badge(m){if(!m)return'';const a=m.dir==='up'?'▲':m.dir==='down'?'▼':'―';const p=m.pct!=null?` ${m.pct>=0?'+':''}${m.pct.toFixed(1)}%`:'';return `<span class="cmp ${m.dir}">${a}${p}</span>`;}
 function lastFollowers(weeks){
   if(!weeks.length)return 0;
   // 기간이 "가장 최근 완료 주차"까지면 이번 주 스냅샷(linkedin_fetch.py가 매일 아침 찍는 값)을 우선 사용.
@@ -503,17 +488,68 @@ function renderChannelCards(R){
     ].join('')+'</div>';
 }
 
+
+/* 원본 산식은 기록이 없는 필드를 0으로 더한다. 값이 0인 것과 수집되지 않은 것을 화면에서 구분한다. */
+const RECORD_FIELDS=[
+ {hero:['sessions'],rows:{'신규 방문자':['newUsers'],'재방문율':['users','newUsers']}},
+ {hero:['blog_pageviews'],rows:{'신규 방문자':['blog_newUsers'],'재방문율':['blog_users','blog_newUsers'],'월 방문자(최근 4주)':['blog_users']}},
+ {hero:['followers'],rows:{'노출수':['impressions'],'반응수':['likes'],'클릭수':['clicks'],'참여율':['impressions','likes']}},
+];
+const recorded=(weeks,fields)=>fields.every(f=>weeks.some(w=>DB[w]?.[f]!=null));
+function enhanceDashboard(R){
+ const filters=[...document.querySelectorAll('#channels button')];
+ filters.forEach((button,i)=>button.onclick=()=>{filters.forEach(b=>b.classList.toggle('on',b===button));document.querySelectorAll('.channel-card').forEach((card,j)=>card.hidden=Boolean(i)&&i!==j+1);document.querySelector('.channel-cards').classList.toggle('single',Boolean(i));});
+ document.querySelectorAll('.channel-card').forEach((card,i)=>{
+  const hero=card.querySelector('.channel-hero');if(!hero)return;
+  const spec=RECORD_FIELDS[i],field=spec.hero[0],sub=hero.querySelector('.channel-hero-sub'),val=hero.querySelector('.channel-hero-val');
+  const entries=R.weeks.map(w=>[w,DB[w]?.[field]]).filter(([,value])=>value!=null);
+  if(i===2){
+   const goal=hero.querySelector('.channel-goal');if(goal)card.querySelector('.channel-sub-list').prepend(goal);
+   const net=R.weeks.filter(w=>DB[w]?.newFollowers!=null).length;
+   if(!net)sub.textContent='기간 순증 기록 없음';else if(net<R.weeks.length)sub.textContent+=' ('+net+'주 집계)';
+   const done=sortedWeeks(),latest=R.weeks[R.weeks.length-1]===done[done.length-1]&&DB[curWeek()]?.followers;
+   if(!Object.keys(DB).some(w=>DB[w]?.followers)){val.textContent='—';sub.textContent='팔로워 기록이 없습니다';hero.querySelector('.cmp')?.remove();card.querySelector('.channel-goal')?.remove();}
+   else if(!entries.length&&!latest)sub.prepend('인접 시점 기록으로 대체, ');
+  }else if(!entries.length){val.textContent='—';sub.textContent='이 기간의 기록이 없습니다';}
+  else if(entries.length<R.weeks.length)sub.append(' ('+entries.length+'주 기록)');
+  if(i!==2&&(!entries.length||!recorded(R.prevWeeks,spec.hero)))hero.querySelector('.cmp')?.remove();
+  card.querySelectorAll('.channel-sub-row:not(.pending)').forEach(row=>{
+   const label=row.querySelector('.channel-sub-label').textContent,fields=spec.rows[label];if(!fields)return;
+   const monthly=label.startsWith('월 방문자');
+   if(!recorded(monthly?sortedWeeks().slice(-4):R.weeks,fields)){
+    row.querySelector('.channel-sub-right').innerHTML='<span class="channel-sub-val none">기록 없음</span>';
+    if(monthly&&row.nextElementSibling?.classList.contains('channel-goal'))row.nextElementSibling.remove();
+   }else if(!recorded(R.prevWeeks,fields))row.querySelector('.cmp')?.remove();
+  });
+  if(entries.length>1){const max=Math.max(1,...entries.map(([,v])=>v));const bars=document.createElement('div');bars.className='bars';bars.setAttribute('role','img');bars.setAttribute('aria-label','주별 추이 '+entries.map(([w,v])=>mdLabel(w)+' '+fmt(v)).join(', '));bars.style.setProperty('--bar','var(--'+['ga4','blog','li'][i]+')');for(const [w,v] of entries){const bar=document.createElement('span');bar.style.height=Math.max(2,v/max*100)+'%';bar.title=mdLabel(w)+' 주간 '+fmt(v);bars.append(bar)}hero.append(bars);}
+ });
+ const num=n=>n==null?'—':fmt(n);
+ const posts=Array.isArray(DB.__li_posts__)?DB.__li_posts__.filter(p=>R.weeks.includes(dateToWeek(p.date))).sort((a,b)=>String(b.date).localeCompare(String(a.date))):[];
+ $('#postCount').textContent=posts.length+'건';
+ $('#posts').className='';$('#posts').innerHTML=posts.map(p=>'<div class="line"><b title="'+esc(p.title)+'">'+esc(p.title||'제목 없음')+'</b><span>'+esc(String(p.date||'').slice(5).replace('-','. '))+'</span><span>'+num(p.impressions)+'</span><span>'+num(p.clicks)+'</span><span>'+num(p.reactions)+'</span></div>').join('')||'<div class="empty">이 기간에 기록된 게시물이 없습니다.</div>';
+}
+
 /* ════════ 5. UI HELPERS ════════ */
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2400);}
 
 /* ════════ 6. EXPORT ════════ */
-function exportWithData(){
-  const src=document.documentElement.outerHTML;
-  const injected=src.replace(/\/\/ __EXPORT_PLACEHOLDER_START__[\s\S]*?\/\/ __EXPORT_PLACEHOLDER_END__/,`// __EXPORT_PLACEHOLDER_START__\nconst __BAKED_DATA__ = ${JSON.stringify(DB)};\n// __EXPORT_PLACEHOLDER_END__`);
-  const blob=new Blob([injected],{type:'text/html;charset=utf-8'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  const d=new Date();a.download=`athome-dashboard-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.html`;
-  a.click();URL.revokeObjectURL(a.href);
+async function exportWithData(){
+  try{
+    // 이미 내보낸 파일에는 스타일이 들어 있어 링크가 없다. 그 파일에서 다시 내보내도 동작한다.
+    const styles=await Promise.all([...document.querySelectorAll('link[href^="./ui/"]')].map(async link=>{const response=await fetch(link.href);if(!response.ok)throw new Error('스타일 파일을 불러오지 못했습니다');return response.text()}));
+    const snapshot={...DB,__last_updated__:__LAST_UPDATED__};
+    const literal=JSON.stringify(snapshot).replace(/</g,'\\u003c');
+    // 로그인 화면과 인증 스크립트는 파일에 남기지 않는다. 치환값의 $ 문자는 함수로 넘겨 그대로 보존한다.
+    const root=document.documentElement.cloneNode(true);
+    root.querySelectorAll('#athome-auth-gate,[data-athome-auth],script[src^="https://www.gstatic.com/"],script[src^="https://accounts.google.com/"]').forEach(el=>el.remove());
+    root.querySelectorAll('link[href^="./ui/"]').forEach((link,i)=>{const style=document.createElement('style');style.textContent=styles[i];link.replaceWith(style)});
+    let src=root.outerHTML;
+    src=src.replace('<script src="./auth.js"></'+'script>','<script>window.__athomeUser__={};</'+'script>');
+    src=src.replace(/\/\/ __EXPORT_PLACEHOLDER_START__[\s\S]*?\/\/ __EXPORT_PLACEHOLDER_END__/,()=>`// __EXPORT_PLACEHOLDER_START__\nconst __BAKED_DATA__ = ${literal};\n// __EXPORT_PLACEHOLDER_END__`);
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['<!doctype html>\n'+src],{type:'text/html;charset=utf-8'}));
+    const d=new Date();a.download=`athome-dashboard-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.html`;
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  }catch(error){console.error('[dashboard] export failed',error);toast('내보내기 파일을 만들지 못했습니다. 다시 시도해 주세요.');}
 }
 
 /* ════════ 8. SOURCE SYNC ════════ */
@@ -561,10 +597,11 @@ function checkStale(){
 // 로그인이 끝나기 전에 읽으면 항상 permission-denied로 실패한다 — auth.js가 로그인 완료를
 // 알리는 시점(또는 이미 로그인된 상태로 들어온 경우)까지 기다린다.
 async function initDashboard(){
-  await loadData();
+  try{await loadData();}
+  catch(error){console.error('[dashboard] load failed',error);$('#lastUpd').textContent='성과 기록을 불러오지 못했습니다';$('#posts').textContent='기록을 불러오지 못했습니다. 새로고침해 주세요.';return;}
   restoreUi();
   checkStale();
-  if($('#lastUpd')&&__LAST_UPDATED__&&__LAST_UPDATED__!=='—'){const el=$('#lastUpd');const m=__LAST_UPDATED__.match(/(\d+)월\s*(\d+)일(?:\s*([\d:]+))?/);el.textContent=m?`⟳ ${m[1]}/${m[2]}${m[3]?' '+m[3]:''}`:'⟳ '+__LAST_UPDATED__;el.title='최근 업데이트 '+__LAST_UPDATED__;}
+  if($('#lastUpd')&&__LAST_UPDATED__&&__LAST_UPDATED__!=='—'){$('#lastUpd').textContent='최근 업데이트 '+__LAST_UPDATED__;}
   render();
 }
 if(window.__athomeUser__) initDashboard();
