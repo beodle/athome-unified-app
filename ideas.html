@@ -167,25 +167,47 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
     entry.timer = setTimeout(()=> flushNoteSave(id), 200);
     pendingWrites.set(id, entry);
   }
+  // 메뉴를 옮기면 이 iframe과 함께 전송 중인 요청도 끊긴다. 새 기록, 삭제, 화면을 떠날 때의 쓰기는
+  // 계속 남아 있는 부모 셸의 연결로 보낸다. 값은 부모 창의 객체로 바꿔야 Firestore가 받아들인다.
+  const inFlight = new Map(); // id -> 아직 서버 응답을 받지 못한 patch
+  function lastingWindow(){
+    try{ if(window.parent !== window && window.parent.__athomeDb__ && window.parent.__athomeUser__) return window.parent; }catch(e){}
+    return window;
+  }
+  function writeNote(id, patch, lasting){
+    const w = lasting ? lastingWindow() : window;
+    return w.__athomeDb__.collection('ideaNotes').doc(id).set(w.JSON.parse(JSON.stringify(patch)), w.JSON.parse('{"merge":true}'));
+  }
   // 대기 중인 쓰기를 바로 내보낸다. 저장에 성공하면 true로 끝나는 Promise를 돌려준다.
-  function flushNoteSave(id){
+  function flushNoteSave(id, lasting){
     const entry = pendingWrites.get(id);
     if(!entry) return Promise.resolve(false);
-    cancelPendingSave(id);
+    clearTimeout(entry.timer);
+    pendingWrites.delete(id);
     if(!db) return Promise.resolve(false);
-    return db.collection('ideaNotes').doc(id).set(entry.patch, { merge:true }).then(()=>true, err=>{
+    const sent = Object.assign({}, inFlight.get(id), entry.patch);
+    inFlight.set(id, sent);
+    const settle = ()=>{ if(inFlight.get(id) === sent) inFlight.delete(id); };
+    return writeNote(id, entry.patch, lasting).then(()=>{ settle(); return true; }, err=>{
+      settle();
       console.error('[ideas] save failed', err);
       showToast('저장 실패: 네트워크를 확인해주세요');
       return false;
     });
   }
   // 다른 메뉴로 이동하면 iframe이 사라져 타이머가 실행되지 않으므로, 화면을 떠날 때 모두 내보낸다.
-  function flushAllSaves(){ [...pendingWrites.keys()].forEach(flushNoteSave); }
-  window.addEventListener('pagehide', flushAllSaves);
+  function flushAllSaves(){ [...pendingWrites.keys()].forEach(id => flushNoteSave(id, true)); }
+  window.addEventListener('pagehide', ()=>{
+    // 응답을 기다리던 쓰기도 끊길 수 있으므로 같은 값을 부모 쪽에서 한 번 더 보낸다
+    const unsent = new Map([...inFlight].map(([id, patch]) => [id, Object.assign({}, patch, pendingWrites.get(id)?.patch)]));
+    unsent.forEach((patch, id)=>{ const e = pendingWrites.get(id); if(e){ clearTimeout(e.timer); pendingWrites.delete(id); } writeNote(id, patch, true).catch(()=>{}); });
+    flushAllSaves();
+  });
   document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='hidden') flushAllSaves(); });
   function cancelPendingSave(id){
     const entry = pendingWrites.get(id);
     if(entry){ clearTimeout(entry.timer); pendingWrites.delete(id); }
+    inFlight.delete(id);
   }
 
   function uid(){ return 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
@@ -254,7 +276,7 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
     if(view==='board') el.scrollIntoView({block:'nearest',inline:'nearest'});
     quickNote.value=''; quickNote.focus({preventScroll:true});
     showToast('저장하는 중입니다');
-    flushNoteSave(el.dataset.id).then(saved=>{ if(saved) showToast('기록했습니다'); });
+    flushNoteSave(el.dataset.id, true).then(saved=>{ if(saved) showToast('기록했습니다'); });
   }
   document.getElementById('quickAdd').addEventListener('click',quickCapture);
   quickNote.addEventListener('keydown',e=>{ if(e.key==='Enter' && (e.metaKey||e.ctrlKey) && !e.isComposing){ e.preventDefault(); quickCapture(); } });
@@ -294,7 +316,7 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
       cancelPendingSave(data.id);
       removeNoteDom(data.id);
       updateEmptyState();
-      if(db) db.collection('ideaNotes').doc(data.id).delete().catch(err=>{
+      if(db) lastingWindow().__athomeDb__.collection('ideaNotes').doc(data.id).delete().catch(err=>{
         console.error('[ideas] delete failed', err);
         showToast('삭제 실패: 네트워크를 확인해주세요');
       });
