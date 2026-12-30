@@ -27,3 +27,5 @@
 .dashboard-toolbar .range{width:100%}.seg-group button{flex:1}.range-trigger{justify-content:center}.range-menu{right:0;left:0;width:auto}
 .channel-filter button{padding-inline:8px}.posts-table .line b{white-space:normal}.posts-table .labels{font-size:13px}}
 #posts .line{border-top:1px solid var(--line)}
+
+.needs-range[hidden],.range-empty[hidden],#emptyLast[hidden]{display:none!important}.range-empty{margin-top:24px;padding:36px 28px}.range-empty h2{margin:0 0 8px;font-size:20px}.range-empty .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}

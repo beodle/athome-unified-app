@@ -320,6 +320,7 @@ function renderSchedule(){
     const title=document.createElement('span');title.className='row schedule-title';title.innerHTML='<span class="square '+(colors[e.channel]||'')+'">'+icon(icons[e.channel]||'doc',20)+'</span><b></b>';title.lastChild.textContent=e.title||'제목 없음';const channel=document.createElement('span');channel.className='tag channel-tag '+(colors[e.channel]||'');channel.textContent=e.channel||'채널 미정';const day=document.createElement('span');day.className='date-col';day.textContent=(date.getMonth()+1)+'. '+date.getDate()+' ('+'일월화수목금토'[date.getDay()]+')';const due=document.createElement('span');due.className='due '+(diff>=0&&diff<=1?'urgent':'muted');due.textContent=diff<0?'지난 일정':diff===0?'오늘':diff===1?'내일':'D-'+diff;button.append(title,channel,day,due);button.insertAdjacentHTML('beforeend',icon('pen',16));box.append(button);}
 }
 async function loadWeekCalendar(){
+ try{await window.parent.athomeSheet?.settled()}catch{} // 방금 저장한 일정을 맞추는 중이면 기다린다. 옛 행 번호로 다른 일정을 열지 않게 한다
  const db=window.__athomeDb__,snap=await db.collection('calendarEvents').get();
  scheduleEvents=snap.docs.map(doc=>({ ...doc.data(),_rowIndex:Number(doc.id)}));
  const channels=[...new Set(scheduleEvents.map(e=>e.channel).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
