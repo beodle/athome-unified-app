@@ -84,8 +84,8 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
   .brand span{display:none;} .count{display:none;}
 }
 </style>
-<link rel="stylesheet" href="./ui/common.css">
-<link rel="stylesheet" href="./ui/ideas.css">
+<link rel="stylesheet" href="./ui/common.css?v=20261230">
+<link rel="stylesheet" href="./ui/ideas.css?v=20261230">
 </head>
 <body>
 <main class="ideas-page">
@@ -102,7 +102,7 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
   <input id="noteSearch" type="search" aria-label="노트 검색" placeholder="내용과 해시태그 검색">
   <select id="tagFilter" aria-label="해시태그 필터"><option value="">모든 분류</option></select>
   <span id="resultCount" class="muted" aria-live="polite"></span>
-  <button class="btn btn--ghost" id="clearBtn" type="button" title="모든 노트 삭제">전체 삭제</button>
+  <button class="btn btn--ghost" id="clearBtn" type="button" title="팀 전체의 노트 삭제">전체 삭제</button>
 </section>
 
 <div class="board-scroll" id="boardScroll">
@@ -114,6 +114,14 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
 </main>
 
 <div class="toast" id="toast"></div>
+<div class="undo-bar" id="undoBar" role="status" hidden><span id="undoText"></span><button type="button" id="undoBtn">실행 취소</button></div>
+<dialog class="clear-dialog" id="clearDialog" aria-labelledby="clearTitle" aria-describedby="clearInfo">
+  <h2 id="clearTitle"></h2>
+  <p id="clearInfo">팀 전체가 함께 쓰는 노트입니다. 내 화면뿐 아니라 모든 팀원의 화면에서 지워집니다. 검색이나 분류로 가려진 노트도 포함됩니다. 지운 직후 10초 동안만 되돌릴 수 있습니다.</p>
+  <label for="clearWord">계속하려면 ‘삭제’를 입력하세요.</label>
+  <input id="clearWord" type="text" autocomplete="off">
+  <div class="clear-actions"><button class="btn" id="clearCancel" type="button">취소</button><button class="btn btn--primary" id="clearConfirm" type="button" disabled>모두 삭제</button></div>
+</dialog>
 
 <script>
 (function(){
@@ -170,6 +178,7 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
   // 메뉴를 옮기면 이 iframe과 함께 전송 중인 요청도 끊긴다. 새 기록, 삭제, 화면을 떠날 때의 쓰기는
   // 계속 남아 있는 부모 셸의 연결로 보낸다. 값은 부모 창의 객체로 바꿔야 Firestore가 받아들인다.
   const inFlight = new Map(); // id -> 아직 서버 응답을 받지 못한 patch
+  const failedText = new Map(); // id -> 저장이 거절돼 아직 저장소에 없는 내 글. 다음 저장이 성공하면 지운다
   function lastingWindow(){
     try{ if(window.parent !== window && window.parent.__athomeDb__ && window.parent.__athomeUser__) return window.parent; }catch(e){}
     return window;
@@ -188,7 +197,8 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
     const sent = Object.assign({}, inFlight.get(id), entry.patch);
     inFlight.set(id, sent);
     const settle = ()=>{ if(inFlight.get(id) === sent) inFlight.delete(id); };
-    return writeNote(id, entry.patch, lasting).then(()=>{ settle(); return true; }, err=>{
+    return writeNote(id, entry.patch, lasting).then(()=>{ settle(); if(sent.text !== undefined) failedText.delete(id); return true; }, err=>{
+      if(sent.text !== undefined) failedText.set(id, sent.text); // 되돌림 스냅샷이 와도 적던 글을 지우지 않게 먼저 남긴다
       settle();
       console.error('[ideas] save failed', err);
       showToast('저장 실패: 네트워크를 확인해주세요');
@@ -207,7 +217,7 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
   function cancelPendingSave(id){
     const entry = pendingWrites.get(id);
     if(entry){ clearTimeout(entry.timer); pendingWrites.delete(id); }
-    inFlight.delete(id);
+    inFlight.delete(id); failedText.delete(id);
   }
 
   function uid(){ return 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
@@ -229,31 +239,120 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
   const tagFilter = document.getElementById('tagFilter');
   const ideasList = document.getElementById('ideasList');
   let view = 'board';
+  const isNarrow = () => window.innerWidth <= 700; // iframe이 막 열렸을 때 matchMedia는 넓은 화면도 좁다고 답할 때가 있다(ui/cal.js와 같은 방식)
+  let listEditId = null, listEditRow = null; // 목록에서 편집 중인 노트와 그 행
+  let focusId = new URLSearchParams(location.search).get('focus'); // 홈이나 검색에서 고른 노트
+  let highlightId = '';
+  let listComposing = false; // 목록 편집란에서 한글을 조합하는 중
   const tagsOf = text => [...new Set((text || '').match(/#[^\s#]+/gu) || [])];
   function renderIndex(){
+    if(listEditId && !notesById.has(listEditId)){ listEditId = listEditRow = null; showToast('편집하던 노트가 삭제됐습니다'); }
     const tags = [...new Set([...notesById.values()].flatMap(n => tagsOf(n.text)))].sort((a,b)=>a.localeCompare(b,'ko'));
     const selected = tagFilter.value;
     tagFilter.replaceChildren(new Option('모든 분류',''), ...tags.map(t=>new Option(t,t)));
     tagFilter.value = tags.includes(selected) ? selected : '';
     const query = noteSearch.value.trim().toLocaleLowerCase();
-    const shown = [...notesById.values()].filter(n => (!query || (n.text||'').toLocaleLowerCase().includes(query)) && (!tagFilter.value || tagsOf(n.text).includes(tagFilter.value)));
+    const shown = [...notesById.values()].filter(n => n.id === listEditId || (!query || (n.text||'').toLocaleLowerCase().includes(query)) && (!tagFilter.value || tagsOf(n.text).includes(tagFilter.value)));
     document.getElementById('resultCount').textContent = `${shown.length}개 표시`;
     // 편집 중인 노트는 조건에서 벗어나도 입력이 끊기지 않게 보드에 남긴다
     const visibleIds = new Set(shown.map(n=>n.id));
     elsById.forEach((el,id)=>{ el.hidden = !visibleIds.has(id) && !el.contains(document.activeElement); });
-    ideasList.replaceChildren();
+    // 편집 중인 행은 옮기지 않고 그 앞뒤만 다시 그려 입력이 끊기지 않게 한다
+    [...ideasList.children].forEach(el=>{ if(el !== listEditRow) el.remove(); });
     if (!shown.length) { const empty=document.createElement('div'); empty.className='empty'; empty.textContent=notesById.size ? '검색 결과가 없습니다.' : '아직 노트가 없습니다. 위에서 첫 아이디어를 기록해보세요.'; ideasList.appendChild(empty); return; }
+    let next = listEditRow;
     shown.sort((a,b)=>(b.z||0)-(a.z||0)).forEach(n=>{
-      const row=document.createElement('button'); row.type='button'; row.className='idea-row';
-      const dot=document.createElement('span'); dot.className='idea-dot'; dot.style.background=n.color;
-      const body=document.createElement('span'); body.className='idea-summary'; body.textContent=(n.text||'빈 노트').trim()||'빈 노트';
-      const meta=document.createElement('span'); meta.className='idea-tags'; meta.textContent=tagsOf(n.text).join('  ') || '미분류';
-      row.append(dot,body,meta); row.addEventListener('click',()=>{setView('board'); const el=elsById.get(n.id); if(el){boardScroll.scrollTo({left:Math.max(0,n.x-40),top:Math.max(0,n.y-30)}); el.querySelector('.note-body')?.focus();}});
-      ideasList.appendChild(row);
+      if(n.id !== listEditId){ ideasList.insertBefore(listRow(n), next); return; }
+      if(!listEditRow) ideasList.appendChild(listEditRow = listEditor(n));
+      next = null;
     });
   }
+  function rowButton(label, name, run){
+    const b=document.createElement('button'); b.type='button'; b.textContent=label; b.setAttribute('aria-label', name); b.addEventListener('click', run); return b;
+  }
+  function listRow(n){
+    const row=document.createElement('div'); row.className='idea-row'+(n.id===highlightId?' focused':''); row.dataset.id=n.id;
+    const text=(n.text||'').trim()||'빈 노트', short=[...text.split('\n')[0]].slice(0,40).join('');
+    const open=document.createElement('button'); open.type='button'; open.className='idea-open'; open.title='눌러서 편집';
+    const dot=document.createElement('span'); dot.className='idea-dot'; dot.style.background=n.color;
+    const body=document.createElement('span'); body.className='idea-summary'; body.textContent=text;
+    const meta=document.createElement('span'); meta.className='idea-tags'; meta.textContent=tagsOf(n.text).join('  ') || '미분류';
+    open.append(dot,body,meta); open.addEventListener('click',()=>editInList(n.id));
+    const actions=document.createElement('div'); actions.className='idea-actions';
+    actions.append(rowButton('편집', short+' 편집', ()=>editInList(n.id)), rowButton('데스크로 보내기', short+' 콘텐츠 데스크로 보내기', ()=>sendToDesk(n.id)), rowButton('삭제', short+' 삭제', ()=>deleteNotes([n.id])));
+    row.append(open,actions);
+    return row;
+  }
+  function listEditor(n){
+    const id=n.id, row=document.createElement('div'); row.className='idea-row editing'; row.dataset.id=id;
+    const area=document.createElement('textarea'); area.value=n.text||''; area.rows=5; area.setAttribute('aria-label','노트 내용'); area.placeholder='아이디어를 적어보세요…';
+    area.addEventListener('input',()=>{
+      const note=notesById.get(id); if(!note) return;
+      note.text=area.value; elsById.get(id).querySelector('.note-body').textContent=area.value;
+      scheduleNoteSave(id,{ text: area.value }); renderIndex();
+    });
+    area.addEventListener('compositionstart',()=>{ listComposing=true; }); area.addEventListener('compositionend',()=>{ listComposing=false; });
+    const done=()=>{ endListEdit(); renderIndex(); listRowOf(id)?.querySelector('.idea-open')?.focus(); };
+    area.addEventListener('keydown',e=>{ if(!e.isComposing && (e.key==='Escape' || e.key==='Enter' && (e.metaKey||e.ctrlKey))){ e.preventDefault(); done(); } });
+    const actions=document.createElement('div'); actions.className='idea-actions';
+    actions.append(rowButton('보드에서 보기','보드에서 보기',()=>{ showOnBoard(id); elsById.get(id)?.querySelector('.note-body').focus(); }), rowButton('삭제','이 노트 삭제',()=>deleteNotes([id])), rowButton('완료','편집 완료',done));
+    row.append(area,actions);
+    return row;
+  }
+  const listRowOf = id => [...ideasList.children].find(el=>el.dataset.id===id);
+  function editInList(id){
+    endListEdit(); listEditId=id; listComposing=false; renderIndex();
+    listEditRow?.querySelector('textarea').focus();
+    listEditRow?.scrollIntoView({block:'nearest'});
+  }
+  // 목록에서 고치는 동안 다른 사람이 같은 노트를 저장했을 때. 내가 적던 글이 없으면 입력란을 새 글로 바꾼다
+  function syncListEditor(id, data, before){
+    const area=listEditRow?.querySelector('textarea'), text=data.text||'';
+    if(!area || area.value===text) return;
+    const mine=pendingWrites.get(id)?.patch.text ?? inFlight.get(id)?.text ?? failedText.get(id);
+    if(mine===undefined && !listComposing){
+      const at=area.selectionStart, end=at===area.value.length;
+      area.value=text; const to=end?text.length:Math.min(at,text.length); area.setSelectionRange(to,to);
+      showToast('다른 사람이 고친 내용을 반영했습니다');
+    } else {
+      data.text=area.value; elsById.get(id).querySelector('.note-body').textContent=area.value;
+      if(!failedText.has(id) && text!==(before||'') && text!==mine) showToast('다른 사람도 이 노트를 고치고 있습니다. 지금 적는 내용으로 저장됩니다');
+    }
+  }
+  function endListEdit(){
+    if(!listEditId) return;
+    // 그 사이 동료의 글이 들어온 입력란이면 예전에 거절된 글로 덮지 않는다
+    if(failedText.has(listEditId) && listEditRow?.querySelector('textarea').value !== failedText.get(listEditId)) failedText.delete(listEditId);
+    if(failedText.has(listEditId) && !pendingWrites.has(listEditId)) scheduleNoteSave(listEditId, { text: failedText.get(listEditId) }); // 거절된 글은 닫을 때 한 번 더 보낸다
+    flushNoteSave(listEditId, true);
+    listEditId=null; listEditRow?.remove(); listEditRow=null;
+  }
+  function showOnBoard(id){
+    setView('board'); const n=notesById.get(id); if(!n) return;
+    boardScroll.scrollIntoView({block:'nearest'});
+    boardScroll.scrollTo({left:Math.max(0,n.x-40),top:Math.max(0,n.y-30)});
+  }
+  // 홈이나 검색에서 고른 노트로 이동해 잠시 강조한다. 위치나 순서는 저장하지 않는다
+  function revealNote(snapshot){
+    if(!focusId) return;
+    const id=focusId;
+    if(!notesById.has(id)){ if(!snapshot.metadata?.fromCache){ focusId=''; showToast('노트를 찾을 수 없습니다. 이미 삭제됐을 수 있습니다'); } return; }
+    focusId=''; highlightId=id;
+    if(view==='list'){ renderIndex(); const row=listRowOf(id); row.scrollIntoView({block:'center'}); row.querySelector('.idea-open').focus({preventScroll:true}); }
+    else { showOnBoard(id); const el=elsById.get(id); el.classList.add('focused'); el.tabIndex=-1; el.focus({preventScroll:true}); }
+    setTimeout(()=>{ highlightId=''; elsById.get(id)?.classList.remove('focused'); listRowOf(id)?.classList.remove('focused'); }, 4000);
+  }
+  // 본문은 주소에 싣지 않고 이 탭의 sessionStorage로 한 번만 넘긴다. 노트는 그대로 남는다
+  function sendToDesk(id){
+    const text=(notesById.get(id)?.text||'').trim();
+    if(!text){ showToast('내용을 적은 뒤 보낼 수 있습니다'); return; }
+    const title=[...text.split('\n')[0].trim()].slice(0,80).join('');
+    try{ sessionStorage.setItem('athome.desk-handoff', JSON.stringify({ uid: window.__athomeUser__.uid, title, notes: text })); }
+    catch(err){ console.error('[ideas] handoff failed', err); showToast('메모를 넘기지 못했습니다. 내용을 복사해 옮겨주세요'); return; }
+    parent.location.hash='/content-desk?note=1';
+  }
   function setView(next){
-    view=next; const boardVisible=next==='board';
+    endListEdit(); view=next; const boardVisible=next==='board';
     boardScroll.hidden=!boardVisible; ideasList.hidden=boardVisible;
     document.getElementById('viewBoard').classList.toggle('on',boardVisible);
     document.getElementById('viewList').classList.toggle('on',!boardVisible);
@@ -263,7 +362,7 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
   }
   document.getElementById('viewBoard').addEventListener('click',()=>setView('board'));
   document.getElementById('viewList').addEventListener('click',()=>setView('list'));
-  noteSearch.addEventListener('input',renderIndex); tagFilter.addEventListener('change',renderIndex);
+  [[noteSearch,'input'],[tagFilter,'change']].forEach(([el,type])=>el.addEventListener(type,()=>{ endListEdit(); renderIndex(); }));
   document.getElementById('deskLink').addEventListener('click',()=>{ parent.location.hash='/content-desk'; });
   function clearFilters(){ noteSearch.value=''; tagFilter.value=''; }
   const quickNote = document.getElementById('quickNote');
@@ -310,19 +409,22 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
     del.className = 'note-del';
     del.textContent = '✕';
     del.title = '노트 삭제';
+    del.setAttribute('aria-label', '노트 삭제');
     del.addEventListener('pointerdown', (e)=> e.stopPropagation());
     del.addEventListener('click', (e)=>{
       e.stopPropagation();
-      cancelPendingSave(data.id);
-      removeNoteDom(data.id);
-      updateEmptyState();
-      if(db) lastingWindow().__athomeDb__.collection('ideaNotes').doc(data.id).delete().catch(err=>{
-        console.error('[ideas] delete failed', err);
-        showToast('삭제 실패: 네트워크를 확인해주세요');
-      });
+      deleteNotes([data.id]);
     });
 
+    const send = document.createElement('button');
+    send.className = 'note-send';
+    send.textContent = '데스크로 보내기';
+    send.title = '콘텐츠 데스크로 보내기';
+    send.addEventListener('pointerdown', (e)=> e.stopPropagation());
+    send.addEventListener('click', (e)=>{ e.stopPropagation(); sendToDesk(data.id); });
+
     head.appendChild(dot);
+    head.appendChild(send);
     head.appendChild(del);
 
     const body = document.createElement('div');
@@ -471,24 +573,25 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
     return el;
   }
 
-  document.getElementById('addBtn').addEventListener('click', ()=>{ clearFilters(); setView('board'); addNote(); });
+  document.getElementById('addBtn').addEventListener('click', ()=>{
+    clearFilters();
+    if(view==='list' && isNarrow()){ editInList(addNote().dataset.id); return; } // 좁은 화면에서는 목록에서 바로 적는다
+    setView('board'); addNote();
+  });
+  const clearDialog = document.getElementById('clearDialog');
+  const clearWord = document.getElementById('clearWord');
+  const clearConfirm = document.getElementById('clearConfirm');
+  let clearIds = []; // 창에 알린 개수와 실제로 지우는 노트가 같도록 창을 연 시점의 노트로 고정한다
   document.getElementById('clearBtn').addEventListener('click', ()=>{
     if(!notesById.size) return;
-    if(!confirm('노트 ' + notesById.size + '개를 모두 삭제할까요? 되돌릴 수 없어요.')) return;
-    const ids = [...notesById.keys()];
-    ids.forEach(cancelPendingSave);
-    ids.forEach(removeNoteDom);
-    updateEmptyState();
-    if(db){
-      const batch = db.batch();
-      ids.forEach(id => batch.delete(db.collection('ideaNotes').doc(id)));
-      batch.commit().catch(err=>{
-        console.error('[ideas] clear-all failed', err);
-        showToast('전체 삭제 중 오류가 발생했어요');
-      });
-    }
-    showToast('모든 노트를 삭제했어요');
+    clearIds = [...notesById.keys()];
+    document.getElementById('clearTitle').textContent = '팀 전체의 노트 ' + clearIds.length + '개를 모두 삭제할까요?';
+    clearWord.value = ''; clearConfirm.disabled = true;
+    clearDialog.showModal(); clearWord.focus();
   });
+  clearWord.addEventListener('input', ()=>{ clearConfirm.disabled = clearWord.value.trim() !== '삭제'; });
+  document.getElementById('clearCancel').addEventListener('click', ()=> clearDialog.close());
+  clearConfirm.addEventListener('click', ()=>{ clearDialog.close(); deleteNotes(clearIds, 10000); });
 
   boardScroll.addEventListener('dblclick', (e)=>{
     if(e.target !== boardScroll && e.target !== board) return;
@@ -497,14 +600,111 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
     addNote(e.clientX - rect.left - 60, e.clientY - rect.top - 20);
   });
 
+  // ── 삭제와 실행 취소 ──
+  // 삭제는 바로 저장소에 보내고, 되돌리면 같은 id에 지우기 직전의 문서를 그대로 다시 쓴다.
+  // 둘 다 셸의 연결로 보내므로 직후에 메뉴를 옮겨도 마지막으로 누른 결과가 남는다.
+  const storedById = new Map(); // id -> 저장소에 있던 문서 그대로 (화면용 값과 섞지 않는다)
+  const undoBar = document.getElementById('undoBar');
+  let undoable = [], undoTimer = null, undoUntil = 0;
+  // 반영하지 못한 노트를 돌려준다. 묶음 하나가 실패해도 나머지는 그대로 반영된다
+  async function commitNotes(notes, restore){
+    const failed = [], jobs = [];
+    try {
+      const w = lastingWindow(), col = w.__athomeDb__.collection('ideaNotes');
+      const own = value => w.JSON.parse(JSON.stringify(value));
+      for(let i = 0; i < notes.length; i += 400){ // Firestore 일괄 쓰기는 한 번에 500건까지다
+        const part = notes.slice(i, i + 400), batch = w.__athomeDb__.batch();
+        part.forEach(n => !restore ? batch.delete(col.doc(n.id)) : n.missing ? batch.set(col.doc(n.id), own(n.missing), own({ merge: true })) : batch.set(col.doc(n.id), own(n.data)));
+        jobs.push(batch.commit().catch(err => { console.error('[ideas] ' + (restore ? 'restore' : 'delete') + ' failed', err); failed.push(...part); }));
+      }
+    } catch(err) { console.error('[ideas] commit failed', err); return notes; }
+    await Promise.all(jobs);
+    return failed;
+  }
+  function dropLocal(notes){
+    notes.forEach(({ id })=>{
+      if(id === listEditId){ listEditId = null; listEditRow?.remove(); listEditRow = null; }
+      cancelPendingSave(id); removeNoteDom(id); storedById.delete(id);
+    });
+    updateEmptyState();
+  }
+  function showLocal(notes){
+    notes.forEach(({ id, data })=>{
+      if(notesById.has(id)) return;
+      const note = Object.assign({}, data, { id });
+      notesById.set(id, note); storedById.set(id, data); renderNote(note);
+    });
+    updateEmptyState();
+  }
+  function hideUndo(){ clearTimeout(undoTimer); undoUntil = 0; undoable = []; undoBar.hidden = true; }
+  function offerUndo(notes, ms){
+    undoable = undoable.concat(notes); // 연달아 지우면 함께 되돌린다
+    undoUntil = Math.max(undoUntil, Date.now() + ms); // 전체 삭제 뒤 하나를 더 지워도 먼저 약속한 시간은 지킨다
+    showUndoCount();
+    undoBar.hidden = false;
+    document.getElementById('undoBtn').focus({preventScroll:true});
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(hideUndo, undoUntil - Date.now());
+  }
+  function showUndoCount(){ document.getElementById('undoText').textContent = '노트 ' + undoable.length + '개를 삭제했습니다'; }
+  function deleteNotes(ids, ms = 5000){
+    if(!db) return;
+    // 아직 저장되지 않은 편집까지 합쳐 지우기 직전의 내용을 보관한다
+    const gone = ids.filter(id => notesById.has(id)).map(id => {
+      const unsaved = Object.assign({}, failedText.has(id) ? { text: failedText.get(id) } : null, inFlight.get(id), pendingWrites.get(id)?.patch);
+      return { id, unsaved, data: Object.assign({}, storedById.get(id) || notesById.get(id), unsaved) };
+    });
+    if(!gone.length) return;
+    dropLocal(gone);
+    offerUndo(gone, ms);
+    commitNotes(gone, false).then(failed=>{
+      gone.forEach(n=>{ n.settled = true; });
+      if(!failed.length) return;
+      undoable = undoable.filter(n => !failed.includes(n));
+      if(undoable.length) showUndoCount(); else hideUndo();
+      const kept = failed.filter(n => !n.undone);
+      showLocal(kept);
+      kept.forEach(({ id, unsaved })=>{ // 지우기 직전에 적던 내용은 다시 저장한다
+        if(!Object.keys(unsaved).length) return;
+        const note = Object.assign(notesById.get(id), unsaved);
+        patchNoteDom(elsById.get(id), note); scheduleNoteSave(id, unsaved);
+      });
+      updateEmptyState();
+      showToast('노트 ' + failed.length + '개를 삭제하지 못했습니다. 네트워크를 확인해주세요');
+    });
+  }
+  document.getElementById('undoBtn').addEventListener('click', ()=>{
+    const back = undoable;
+    back.forEach(n=>{
+      n.undone = true;
+      // 그 사이 다른 사람의 저장으로 노트가 다시 생겼으면 그 내용을 두고 빠진 값만 채운다
+      const now = storedById.get(n.id);
+      // 삭제가 아직 끝나지 않았으면 늦게 적용된 삭제가 노트를 지우므로, 새 내용을 합쳐 전체를 다시 쓴다
+      if(now && !n.settled) n.data = Object.assign({}, n.data, now);
+      n.missing = now && n.settled && Object.fromEntries(Object.entries(n.data).filter(([k]) => !(k in now)));
+    });
+    hideUndo();
+    showLocal(back);
+    commitNotes(back.filter(n => !n.missing || Object.keys(n.missing).length), true).then(failed=>{
+      if(!failed.length){ showToast('노트 ' + back.length + '개를 되돌렸습니다'); return; }
+      failed.forEach(n=>{ n.undone = false; });
+      dropLocal(failed.filter(n => !n.missing));
+      offerUndo(failed, 10000);
+      showToast('노트 ' + failed.length + '개를 되돌리지 못했습니다. 네트워크를 확인하고 다시 눌러주세요');
+    });
+  });
+
   function handleSnapshot(snapshot){
     snapshot.docChanges().forEach(change=>{
       const id = change.doc.id;
       if(change.type === 'removed'){
         cancelPendingSave(id); // 대기 중이던 내 변경이 삭제된 노트를 되살리지 않게 한다
+        storedById.delete(id);
         removeNoteDom(id); // 다른 사람이 삭제한 노트 반영
         return;
       }
+      const before = storedById.get(id)?.text;
+      storedById.set(id, change.doc.data());
       // 기존 노트는 새 객체로 바꿔치기하지 않고 그 자리에서 값만 갱신한다 — renderNote()가
       // 걸어둔 드래그/리사이즈 핸들러가 이 객체를 클로저로 참조하고 있어서, 참조 자체를
       // 바꾸면 핸들러는 계속 옛 객체를 보게 되고 다음 조작 때 값이 되돌아가버린다.
@@ -520,8 +720,10 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
       } else if(id !== activeId){
         patchNoteDom(el, data); // 내가 지금 만지고 있지 않은 노트만 원격 값으로 갱신
       }
+      if(id === listEditId) syncListEditor(id, data, before);
     });
     updateEmptyState();
+    revealNote(snapshot);
   }
 
   function initFirestoreSync(){
@@ -533,6 +735,7 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
       showToast('동기화 오류가 발생했어요');
     });
   }
+  if(isNarrow()) setView('list'); // 캘린더처럼 좁은 화면은 목록으로 시작한다
   document.addEventListener('athome-auth-ready', initFirestoreSync);
   if(window.__athomeUser__) initFirestoreSync();
 

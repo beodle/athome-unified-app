@@ -67,11 +67,6 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
 .channel-sub-val{font-size:15px;font-weight:800;color:var(--text-1);white-space:nowrap;}
 .channel-sub-note{font-size:10.5px;color:var(--text-4);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .channel-sub-row .cmp{font-size:10px;}
-/* KPI 목표 진행률 (채용브랜딩 로드맵 v1.1 수치 기준) */
-.channel-goal{margin-top:11px;}
-.channel-goal-top{display:flex;justify-content:space-between;align-items:baseline;font-size:10.5px;color:var(--text-4);font-weight:650;margin-bottom:5px;}
-.channel-goal-bar{height:5px;border-radius:99px;background:var(--bg-soft);overflow:hidden;}
-.channel-goal-fill{height:100%;border-radius:99px;}
 
 /* ── TOPBAR ── */
 .topbar{position:sticky;top:0;z-index:60;background:rgba(245,244,241,.85);backdrop-filter:saturate(180%) blur(10px);-webkit-backdrop-filter:saturate(180%) blur(10px);border-bottom:1px solid var(--border);}
@@ -164,8 +159,8 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
 }
 @media print{ .topbar,.btn{display:none;} .card,.channel-card{box-shadow:none;break-inside:avoid;} body{background:#fff;} }
 </style>
-<link rel="stylesheet" href="./ui/common.css">
-<link rel="stylesheet" href="./ui/dash.css">
+<link rel="stylesheet" href="./ui/common.css?v=20261230">
+<link rel="stylesheet" href="./ui/dash.css?v=20261230">
 </head>
 <body>
 <div class="stale" id="stale"></div>
@@ -203,7 +198,7 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
   </a>
 
   <div class="panel range-empty" id="rangeEmpty" role="status" hidden><h2 id="emptyTitle"></h2><p class="muted" id="emptyText"></p><div class="row"><button type="button" id="emptyLast" onclick="setMonthRange(-1)">지난 달 보기</button><button type="button" onclick="setRange('4w')">최근 4주 보기</button></div></div>
-  <div class="section between needs-range"><h2>채널별 성과</h2><div class="switch channel-filter" id="channels"><button type="button" class="on">전체</button><button type="button">채용사이트</button><button type="button">블로그</button><button type="button">링크드인</button></div></div><p class="muted needs-range">직전 기간 대비 증감과 주별 추이입니다. 팔로워는 기간 말 기준이며 목표 달성률은 최신 기록을 따릅니다.</p>
+  <div class="section between needs-range"><h2>채널별 성과</h2><div class="switch channel-filter" id="channels"><button type="button" class="on">전체</button><button type="button">채용사이트</button><button type="button">블로그</button><button type="button">링크드인</button></div></div><p class="muted needs-range">직전 기간 대비 증감과 주별 추이입니다. 팔로워는 기간 말 기준입니다.</p><p class="muted needs-range compare-note" id="compareNote"></p>
   <!-- 채널별 카드 — 채용사이트/블로그/링크드인은 서로 다른 GA4 속성(리퍼럴 외엔 사용자 단위로
        연결 안 됨)이라, 채널 간 파생 비율(예: "블로그 대비 방문 전환율")은 만들지 않는다.
        각 카드는 자기 채널 안에서만 계산되는 지표로 완전히 독립적으로 둔다. -->
@@ -218,13 +213,13 @@ body{font-family:var(--font);font-size:14px;color:var(--text-1);background:var(-
         <div class="channel-body" id="cardBlog"></div>
       </div>
       <div class="channel-card">
-        <div class="channel-card-head"><span class="channel-card-dot" style="background:var(--li)"></span><span class="channel-card-name">LinkedIn</span><span class="channel-card-sub">LinkedIn API</span></div>
+        <div class="channel-card-head"><span class="channel-card-dot" style="background:var(--li)"></span><span class="channel-card-name">링크드인</span><span class="channel-card-sub">링크드인 API</span></div>
         <div class="channel-body" id="cardLinkedin"></div>
       </div>
     </div>
   </section>
-  <div class="section between needs-range"><h2 class="row">링크드인 게시물 <span class="tag" id="postCount">—</span></h2></div><p class="muted needs-range">선택한 기간에 게시한 콘텐츠의 수집 시점 누적 실적</p>
-  <div class="panel posts-table needs-range"><div class="line labels"><span>게시물</span><span>게시일</span><span>노출</span><span>클릭</span><span>반응</span></div><div id="posts" class="empty">기록을 불러오는 중입니다.</div></div>
+  <section id="secPosts"><div class="section between needs-range"><h2 class="row">링크드인 게시물 <span class="tag" id="postCount">—</span></h2></div><p class="muted needs-range">선택한 기간에 게시한 콘텐츠의 수집 시점 누적 실적</p>
+  <div class="panel posts-table needs-range"><div class="line labels"><span>게시물</span><span>게시일</span><span>노출</span><span>클릭</span><span>반응</span></div><div id="posts" class="empty">기록을 불러오는 중입니다.</div></div></section>
 </main>
 
 <div class="toast" id="toast"></div>
@@ -355,7 +350,30 @@ function render(){
   $('#rangeEmpty').hidden=!R.empty;
   document.querySelectorAll('.needs-range').forEach(el=>el.hidden=!!R.empty);
   if(R.empty){renderEmpty(ws);return;}
-  renderChannelCards(R);enhanceDashboard(R);
+  renderCompare(R);renderChannelCards(R);enhanceDashboard(R);
+}
+
+// 증감이 어느 기간과 견준 값인지, 비교할 기록이 모자라지 않은지 알린다
+function renderCompare({weeks,prevWeeks}){
+  const n=prevWeeks.length,lines=[];
+  if(!n)lines.push('비교: 앞선 기간의 기록이 없어 증감을 표시하지 않습니다.');
+  else{
+    // 주가 통째로 빠지면 달력의 직전 기간과 실제로 견준 기간이 달라진다. 계산은 그대로 두고 알리기만 한다
+    const missing=(weekMonday(weeks[0])-weekMonday(prevWeeks[0]))/(7*864e5)-n;
+    lines.push(`비교: ${missing?'앞선 기록':'직전'} ${n}주 ${mdLabel(prevWeeks[0])} ~ ${mdLabel(prevWeeks[n-1],true)}`+(n<weeks.length?` (앞선 기록이 ${n}주뿐이라 고른 ${weeks.length}주와 길이가 다릅니다)`:'')+(missing?` (중간에 기록이 없는 ${missing}주는 건너뛰었습니다)`:''));
+    const count=f=>prevWeeks.filter(w=>DB[w]?.[f]!=null).length;
+    const items=[['채용사이트','sessions'],['채용사이트 전체 방문자','users','sessions'],['채용사이트 신규 방문자','newUsers','sessions'],['채용사이트 검색 노출','gsc_impressions','sessions'],['채용사이트 검색 클릭','gsc_clicks','gsc_impressions'],
+      ['블로그','blog_pageviews'],['블로그 전체 방문자','blog_users','blog_pageviews'],['블로그 신규 방문자','blog_newUsers','blog_pageviews'],['블로그 검색 노출','blog_gsc_impressions','blog_pageviews'],['블로그 검색 클릭','blog_gsc_clicks','blog_gsc_impressions'],
+      ['링크드인 노출','impressions'],['링크드인 반응','likes'],['링크드인 클릭','clicks']]
+      .filter(([,f,main])=>recorded(weeks,[f])&&!(main&&count(f)===count(main))) // 대표 지표와 똑같이 빠졌으면 한 번만 적는다
+      .map(([name,f])=>[name,count(f)]);
+    const some=items.filter(([,c])=>c&&c<n),none=items.filter(([,c])=>!c);
+    if(some.length)lines.push('비교 기간에 기록이 일부만 있는 항목: '+some.map(([name,c])=>`${name} ${c}주`).join(', '));
+    if(none.length)lines.push('비교 기간에 기록이 없어 증감을 표시하지 않는 항목: '+none.map(([name])=>name).join(', '));
+    if(lastFollowers(prevWeeks)&&!prevWeeks.some(w=>DB[w]?.followers))lines.push('팔로워는 비교 기간에 기록이 없어 가까운 시점의 기록과 비교합니다.');
+  }
+  if(range.mode==='month')lines.push('성과는 월요일부터 일요일까지 한 주 단위로 묶습니다. 달이 바뀌는 주는 양쪽 달에 모두 포함될 수 있습니다.');
+  $('#compareNote').textContent=lines.join('\n');
 }
 
 // 고른 기간에 집계가 끝난 주가 없을 때
@@ -392,28 +410,17 @@ function lastFollowers(weeks){
   return DB[past.length?past[past.length-1]:all[0]].followers;
 }
 
-/* 카드당 hero 지표 1개(크게) — 나머지 지표와 위계를 분리. goalHtml은 hero 밑에 붙는 목표 진행 바(선택) */
-function heroStat(label,val,sub,cur,prev,color,goalHtml){
-  return `<div class="channel-hero"><div class="channel-hero-top"><span class="channel-hero-label">${label}</span>${badge(mom(cur,prev))}</div><div class="channel-hero-val" style="color:${color}">${val}</div><div class="channel-hero-sub">${sub}</div>${goalHtml||''}</div>`;
+/* 카드당 hero 지표 1개(크게) — 나머지 지표와 위계를 분리 */
+function heroStat(label,val,sub,cur,prev,color){
+  return `<div class="channel-hero"><div class="channel-hero-top"><span class="channel-hero-label">${label}</span>${badge(mom(cur,prev))}</div><div class="channel-hero-val" style="color:${color}">${val}</div><div class="channel-hero-sub">${sub}</div></div>`;
 }
 /* 보조 지표 — hero 아래 작은 리스트 한 줄. cur/prev를 주면 증감 배지, 안 주면 값만 */
 function subRow(label,val,note,cur,prev){
   const badgeHtml=(cur!=null&&prev!=null)?badge(mom(cur,prev)):'';
   return `<div class="channel-sub-row"><span class="channel-sub-label">${label}</span><div class="channel-sub-right">${note?`<span class="channel-sub-note">${note}</span>`:''}<span class="channel-sub-val">${val}</span>${badgeHtml}</div></div>`;
 }
-function subRowPending(label,note){
-  return `<div class="channel-sub-row pending"><span class="channel-sub-label">${label}</span><div class="channel-sub-right"><span class="channel-sub-note">${note}</span><span class="channel-sub-val">연동 예정</span></div></div>`;
-}
-/* KPI 목표 대비 진행률 — 채용브랜딩 로드맵 v1.1 "KPI 채널별 목표 지표"(6/12개월) 기준.
-   문서 자체에 "초기 추정값, 6개월 후 실데이터 기반 재조정" 명시돼 있어 그대로 라벨에 남김. */
-function nextMilestone(cur,milestones){
-  for(const m of milestones){ if(cur<m.val) return m; }
-  return milestones[milestones.length-1];
-}
-function goalBar(cur,target,milestoneLabel,color){
-  if(!target)return'';
-  const pct=Math.min(100,cur/target*100);
-  return `<div class="channel-goal"><div class="channel-goal-top"><span>${milestoneLabel} 목표 ${fmt(target)} 대비</span><span>${pct.toFixed(0)}%</span></div><div class="channel-goal-bar"><div class="channel-goal-fill" style="width:${pct.toFixed(0)}%;background:${color}"></div></div></div>`;
+function subRowPending(label,note,val='연동 예정'){
+  return `<div class="channel-sub-row pending"><span class="channel-sub-label">${label}</span><div class="channel-sub-right">${note?`<span class="channel-sub-note">${note}</span>`:''}<span class="channel-sub-val">${val}</span></div></div>`;
 }
 /* 순위 같은 "낮을수록 좋음" 지표를 노출량 가중 평균으로 (단순 평균은 트래픽 적은 주가 과대 반영됨) */
 function weightedAvg(weeks,valField,weightField){
@@ -426,15 +433,9 @@ function rateSubRow(label,curRate,prevRate,note){
   if(curRate==null)return subRow(label,'—',note);
   const diff=prevRate!=null?curRate-prevRate:null;
   const cls=diff==null?'':diff>=1?'up':diff<=-1?'down':'flat';
-  const badgeHtml=diff==null?'':`<span class="cmp ${cls}">${diff>=0?'▲':'▼'}${Math.abs(diff).toFixed(1)}%p</span>`;
+  const badgeHtml=diff==null?'':`<span class="cmp ${cls}">${diff>0?'▲':diff<0?'▼':'―'} ${diff>=0?'+':''}${diff.toFixed(1)}%p</span>`;
   return `<div class="channel-sub-row"><span class="channel-sub-label">${label}</span><div class="channel-sub-right">${note?`<span class="channel-sub-note">${note}</span>`:''}<span class="channel-sub-val">${curRate.toFixed(1)}%</span>${badgeHtml}</div></div>`;
 }
-
-/* 채용브랜딩 로드맵 v1.1 "KPI — 채널별 목표 지표"(PHASE1, 0~12개월) 그대로 — 문서 자체가
-   "초기 추정값, 6개월 후 재조정" 명시. 편당 평균 도달/조회수·팟캐스트 목표는 현재 카드
-   구조(기간 합계 기준)와 계산 방식이 달라서 제외. */
-const FOLLOWER_GOALS=[{label:'6개월',val:1000},{label:'12개월',val:2000}];
-const BLOG_VISITOR_GOALS=[{label:'6개월',val:500},{label:'12개월',val:2000}];
 
 /* ── 채널별 카드 (채용사이트/블로그/링크드인 — 서로 완전히 독립, 채널 간 나눗셈 없음) ── */
 function renderChannelCards(R){
@@ -478,24 +479,17 @@ function renderChannelCards(R){
   const hasBlogGsc=weeks.some(w=>DB[w]?.blog_gsc_impressions!=null);
   const curBlogGscImp=sum(weeks,'blog_gsc_impressions'), prevBlogGscImp=prevWeeks.length?sum(prevWeeks,'blog_gsc_impressions'):null;
   const curBlogGscClk=sum(weeks,'blog_gsc_clicks'), prevBlogGscClk=prevWeeks.length?sum(prevWeeks,'blog_gsc_clicks'):null;
-  // "월 방문자" 목표는 기간 필터와 무관하게 최근 실측 run-rate(직전 4개 완결 주) 기준으로 비교
-  const curBlogMonthUsers=sum(sortedWeeks().slice(-4),'blog_users');
-  const blogMilestone=nextMilestone(curBlogMonthUsers,BLOG_VISITOR_GOALS);
   $('#cardBlog').innerHTML=
     heroStat('조회수',fmt(curBlogPV),'기간 합계',curBlogPV,prevBlogPV,'var(--blog)')+
     '<div class="channel-sub-list">'+[
       subRow('신규 방문자',fmt(curBlogNew),null,curBlogNew,prevBlogNew),
       rateSubRow('재방문율',curBlogReturnRate,prevBlogReturnRate,`${fmt(curBlogReturned)}/${fmt(curBlogUsers)}명`),
-      subRow('월 방문자(최근 4주)',fmt(curBlogMonthUsers))+goalBar(curBlogMonthUsers,blogMilestone.val,blogMilestone.label,'var(--blog)'),
       hasBlogGsc?subRow('검색 노출수',fmt(curBlogGscImp),'GSC',curBlogGscImp,prevBlogGscImp):subRowPending('검색 노출·클릭수','GSC'),
       hasBlogGsc?subRow('검색 클릭수',fmt(curBlogGscClk),'GSC',curBlogGscClk,prevBlogGscClk):'',
     ].join('')+'</div>';
 
   /* LinkedIn */
   const curF=lastFollowers(weeks), prevF=prevWeeks.length?(lastFollowers(prevWeeks)||null):null;
-  // 목표 진행률은 기간 필터와 무관하게 "지금" 누적 팔로워 기준(전체 주차에서 가장 최신값)
-  const curFAbs=DB[curWeek()]?.followers||lastFollowers(sortedWeeks());
-  const followerMilestone=nextMilestone(curFAbs,FOLLOWER_GOALS);
   const net=sum(weeks,'newFollowers');
   const curImp=sum(weeks,'impressions'), prevImp=prevWeeks.length?sum(prevWeeks,'impressions'):null;
   const hasRx=weeks.some(w=>DB[w]?.likes!=null);
@@ -512,10 +506,10 @@ function renderChannelCards(R){
   // GA4 서로 다른 속성을 나누던 것과 달리 문제되는 파생 비율이 아님
   const curEngRate=(hasRx&&curImp)?(curRx+curClicks)/curImp*100:null;
   $('#cardLinkedin').innerHTML=
-    heroStat('팔로워',fmt(curF),`기간 순증 ${net>=0?'+':''}${fmt(net)}명`,curF,prevF,'var(--li)',goalBar(curFAbs,followerMilestone.val,followerMilestone.label,'var(--li)'))+
+    heroStat('팔로워',fmt(curF),`기간 순증 ${net>=0?'+':''}${fmt(net)}명`,curF,prevF,'var(--li)')+
     '<div class="channel-sub-list">'+[
       subRow('노출수',fmt(curImp),null,curImp,prevImp),
-      hasRx?subRow('반응수',fmt(curRx),'좋아요·댓글·공유',curRx,prevRx):subRowPending('반응수·클릭수·참여율','다음 갱신부터'),
+      hasRx?subRow('반응수',fmt(curRx),'좋아요·댓글·공유',curRx,prevRx):subRowPending('반응수, 클릭수, 참여율','','주간 합계 없음'),
       hasRx?subRow('클릭수',fmt(curClicks),null,curClicks,prevClicks):'',
       hasRx?rateSubRow('참여율',curEngRate,prevEngRate,'반응+클릭/노출'):'',
     ].join('')+'</div>';
@@ -524,37 +518,50 @@ function renderChannelCards(R){
 
 /* 원본 산식은 기록이 없는 필드를 0으로 더한다. 값이 0인 것과 수집되지 않은 것을 화면에서 구분한다. */
 const RECORD_FIELDS=[
- {hero:['sessions'],rows:{'신규 방문자':['newUsers'],'재방문율':['users','newUsers']}},
- {hero:['blog_pageviews'],rows:{'신규 방문자':['blog_newUsers'],'재방문율':['blog_users','blog_newUsers'],'월 방문자(최근 4주)':['blog_users']}},
+ {hero:['sessions'],rows:{'신규 방문자':['newUsers'],'재방문율':['users','newUsers'],'검색 노출수':['gsc_impressions'],'검색 클릭수':['gsc_clicks']}},
+ {hero:['blog_pageviews'],rows:{'신규 방문자':['blog_newUsers'],'재방문율':['blog_users','blog_newUsers'],'검색 노출수':['blog_gsc_impressions'],'검색 클릭수':['blog_gsc_clicks']}},
  {hero:['followers'],rows:{'노출수':['impressions'],'반응수':['likes'],'클릭수':['clicks'],'참여율':['impressions','likes']}},
 ];
 const recorded=(weeks,fields)=>fields.every(f=>weeks.some(w=>DB[w]?.[f]!=null));
+// 주별 막대. 누르거나 좌우 화살표로 옮기면 그 주의 값이 아래 줄에 나온다
+function weekBars(entries,label,color){
+ const max=Math.max(1,...entries.map(([,v])=>v)),last=entries.length-1,step=last<5?1:Math.ceil(entries.length/4); // 날짜는 최신 주부터 거꾸로 띄엄띄엄 적어 겹치지 않게 한다
+ const bars=document.createElement('div'),value=document.createElement('p');
+ bars.className='bars'+(last>11?' dense':'');value.className='bar-value';bars.setAttribute('role','group');bars.setAttribute('aria-label','주별 '+label+' 추이, 좌우 화살표로 주 이동');bars.style.setProperty('--bar','var(--'+color+')');
+ const text=([w,v])=>mdLabel(w)+' ~ '+mdLabel(w,true)+' '+label+' '+fmt(v);
+ const pick=n=>{[...bars.children].forEach((b,j)=>{b.setAttribute('aria-pressed',j===n);b.tabIndex=j===n?0:-1});value.textContent=text(entries[n]);};
+ entries.forEach((entry,n)=>{
+  const bar=document.createElement('button');bar.type='button';bar.setAttribute('aria-label',text(entry));
+  bar.innerHTML='<i style="height:'+Math.max(2,entry[1]/max*100)+'%"></i>'+((last-n)%step?'':'<small>'+mdLabel(entry[0])+'</small>');
+  bar.onclick=bar.onfocus=()=>pick(n);bar.onpointerenter=e=>{if(e.pointerType==='mouse')pick(n)};
+  bars.append(bar);
+ });
+ bars.onkeydown=e=>{const now=[...bars.children].indexOf(e.target),to={ArrowLeft:now-1,ArrowRight:now+1,Home:0,End:last}[e.key];if(to==null)return;e.preventDefault();bars.children[Math.min(last,Math.max(0,to))].focus();};
+ pick(last);return[bars,value];
+}
 function enhanceDashboard(R){
  const filters=[...document.querySelectorAll('#channels button')];
- filters.forEach((button,i)=>button.onclick=()=>{filters.forEach(b=>b.classList.toggle('on',b===button));document.querySelectorAll('.channel-card').forEach((card,j)=>card.hidden=Boolean(i)&&i!==j+1);document.querySelector('.channel-cards').classList.toggle('single',Boolean(i));});
+ filters.forEach((button,i)=>button.onclick=()=>{filters.forEach(b=>b.classList.toggle('on',b===button));document.querySelectorAll('.channel-card').forEach((card,j)=>card.hidden=Boolean(i)&&i!==j+1);document.querySelector('.channel-cards').classList.toggle('single',Boolean(i));$('#secPosts').hidden=i===1||i===2;});
  document.querySelectorAll('.channel-card').forEach((card,i)=>{
   const hero=card.querySelector('.channel-hero');if(!hero)return;
   const spec=RECORD_FIELDS[i],field=spec.hero[0],sub=hero.querySelector('.channel-hero-sub'),val=hero.querySelector('.channel-hero-val');
   const entries=R.weeks.map(w=>[w,DB[w]?.[field]]).filter(([,value])=>value!=null);
   if(i===2){
-   const goal=hero.querySelector('.channel-goal');if(goal)card.querySelector('.channel-sub-list').prepend(goal);
    const net=R.weeks.filter(w=>DB[w]?.newFollowers!=null).length;
    if(!net)sub.textContent='기간 순증 기록 없음';else if(net<R.weeks.length)sub.textContent+=' ('+net+'주 집계)';
    const done=sortedWeeks(),latest=R.weeks[R.weeks.length-1]===done[done.length-1]&&DB[curWeek()]?.followers;
-   if(!Object.keys(DB).some(w=>DB[w]?.followers)){val.textContent='—';sub.textContent='팔로워 기록이 없습니다';hero.querySelector('.cmp')?.remove();card.querySelector('.channel-goal')?.remove();}
+   if(!Object.keys(DB).some(w=>DB[w]?.followers)){val.textContent='—';sub.textContent='팔로워 기록이 없습니다';hero.querySelector('.cmp')?.remove();}
    else if(!entries.length&&!latest)sub.prepend('인접 시점 기록으로 대체, ');
   }else if(!entries.length){val.textContent='—';sub.textContent='이 기간의 기록이 없습니다';}
   else if(entries.length<R.weeks.length)sub.append(' ('+entries.length+'주 기록)');
   if(i!==2&&(!entries.length||!recorded(R.prevWeeks,spec.hero)))hero.querySelector('.cmp')?.remove();
   card.querySelectorAll('.channel-sub-row:not(.pending)').forEach(row=>{
    const label=row.querySelector('.channel-sub-label').textContent,fields=spec.rows[label];if(!fields)return;
-   const monthly=label.startsWith('월 방문자');
-   if(!recorded(monthly?sortedWeeks().slice(-4):R.weeks,fields)){
+   if(!recorded(R.weeks,fields)){
     row.querySelector('.channel-sub-right').innerHTML='<span class="channel-sub-val none">기록 없음</span>';
-    if(monthly&&row.nextElementSibling?.classList.contains('channel-goal'))row.nextElementSibling.remove();
    }else if(!recorded(R.prevWeeks,fields))row.querySelector('.cmp')?.remove();
   });
-  if(entries.length>1){const max=Math.max(1,...entries.map(([,v])=>v));const bars=document.createElement('div');bars.className='bars';bars.setAttribute('role','img');bars.setAttribute('aria-label','주별 추이 '+entries.map(([w,v])=>mdLabel(w)+' '+fmt(v)).join(', '));bars.style.setProperty('--bar','var(--'+['ga4','blog','li'][i]+')');for(const [w,v] of entries){const bar=document.createElement('span');bar.style.height=Math.max(2,v/max*100)+'%';bar.title=mdLabel(w)+' 주간 '+fmt(v);bars.append(bar)}hero.append(bars);}
+  if(entries.length>1)hero.append(...weekBars(entries,hero.querySelector('.channel-hero-label').textContent,['ga4','blog','li'][i]));
  });
  const num=n=>n==null?'—':fmt(n);
  const posts=Array.isArray(DB.__li_posts__)?DB.__li_posts__.filter(p=>R.weeks.includes(dateToWeek(p.date))).sort((a,b)=>String(b.date).localeCompare(String(a.date))):[];
@@ -615,14 +622,14 @@ function checkStale(){
   if(__LAST_UPDATED__&&__LAST_UPDATED__!=='—'){
     const p=__LAST_UPDATED__.match(/(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일/);
     if(p){const diff=Math.floor((Date.now()-new Date(+p[1],+p[2]-1,+p[3]))/864e5);
-      if(diff>=7)msgs.push(`데이터가 ${diff}일 전 업데이트되었습니다. update.sh 실행을 권장합니다.`);}
+      if(diff>=7)msgs.push(`데이터가 ${diff}일 전 업데이트되었습니다. 담당자에게 자동 수집 점검을 요청해 주세요.`);}
   }
   if(__LI_TOKEN_EXPIRES__){
     const dLeft=Math.ceil((new Date(__LI_TOKEN_EXPIRES__)-Date.now())/864e5);
-    if(dLeft<0)msgs.push('🔑 LinkedIn 토큰이 만료됐습니다 — LinkedIn 수집이 중단된 상태입니다. linkedin_oauth.py로 재발급하세요.');
-    else if(dLeft<=14)msgs.push(`🔑 LinkedIn 토큰 만료 D-${dLeft} (${__LI_TOKEN_EXPIRES__}) — linkedin_oauth.py 재발급 후 GitHub Secret 갱신 필요`);
+    if(dLeft<0)msgs.push('링크드인 연결이 만료되어 링크드인 성과를 새로 가져오지 못합니다. 담당자에게 다시 연결해 달라고 요청해 주세요.');
+    else if(dLeft<=14)msgs.push(`링크드인 연결이 ${dLeft?dLeft+'일 뒤':'오늘'}(${dotDate(__LI_TOKEN_EXPIRES__)}) 만료됩니다. 그 전에 담당자에게 연결 갱신을 요청해 주세요.`);
   }
-  if(msgs.length){const el=$('#stale');el.textContent=msgs.join('  ·  ');el.style.display='block';}
+  if(msgs.length){const el=$('#stale');el.textContent=msgs.join(' ');el.style.display='block';}
 }
 
 /* ════════ 10. INIT ════════ */

@@ -283,8 +283,8 @@ input:focus-visible {
   .generated-head { align-items: flex-start; flex-direction: column; }
 }
 </style>
-<link rel="stylesheet" href="./ui/common.css">
-<link rel="stylesheet" href="./ui/utm.css">
+<link rel="stylesheet" href="./ui/common.css?v=20261230">
+<link rel="stylesheet" href="./ui/utm.css?v=20261230">
 </head>
 <body>
 
@@ -293,12 +293,16 @@ input:focus-visible {
   <div class="left-panel">
 
     <div class="page-header">
-      <h1 class="page-title">UTM 링크 빌더</h1>
+      <h1 class="page-title">UTM 빌더</h1>
       <p class="page-desc">채용 공고, 인터뷰, 블로그, 영상 링크를 채널별 규칙에 맞춰 만듭니다.</p>
-      <div class="intent-strip" aria-label="자주 쓰는 채용 콘텐츠 목적">
-        <button class="intent-chip" type="button" onclick="applyIntent('job')">채용공고 공유</button>
-        <button class="intent-chip" type="button" onclick="applyIntent('interview')">인터뷰 콘텐츠</button>
-        <button class="intent-chip" type="button" onclick="applyIntent('podcast')">홈레코딩</button>
+      <div class="intent" role="group" aria-labelledby="intentLabel">
+        <div class="guide-card-title" id="intentLabel">콘텐츠 목적 빠른 선택</div>
+        <div class="intent-strip">
+          <button class="intent-chip" type="button" data-intent="job" onclick="applyIntent('job')">채용공고 공유</button>
+          <button class="intent-chip" type="button" data-intent="interview" onclick="applyIntent('interview')">인터뷰 콘텐츠</button>
+          <button class="intent-chip" type="button" data-intent="podcast" onclick="applyIntent('podcast')">홈레코딩</button>
+        </div>
+        <p class="quick-help">목적을 고르면 캠페인명과 세부 태그가 채워집니다. 홈레코딩은 소스와 매체도 유튜브에 맞춰 채워집니다.</p>
       </div>
     </div>
 
@@ -337,13 +341,13 @@ input:focus-visible {
             <input type="text" id="f-medium" placeholder="social" oninput="mediumTouched = true; generate()" autocomplete="off">
           </label>
           <label class="field">
-            <span class="field-label">세부 태그 <span class="optional">content/term</span></span>
+            <span class="field-label">세부 태그 <span class="optional">utm_content</span></span>
             <input type="text" id="f-content" placeholder="designer_post" oninput="generate()" autocomplete="off">
           </label>
         </div>
 
         <div class="actions">
-          <button class="primary" type="submit" id="btn-copy-main" onclick="saveToHistory()" disabled>히스토리에 저장</button>
+          <button class="secondary" type="submit" id="btn-copy-main" onclick="saveToHistory()" disabled>히스토리에 저장</button>
           <button class="secondary" type="button" id="clearFields" onclick="resetForm()">필드 초기화</button>
         </div>
       </form>
@@ -352,10 +356,11 @@ input:focus-visible {
         <div class="generated-box" id="output-card">
           <div class="generated-head">
             <span id="output-label">생성된 URL</span>
-            <button type="button" id="copy-btn" onclick="copyGenerated()" disabled>복사</button>
+            <button type="button" id="copy-btn" onclick="copyGenerated()" disabled>링크 복사</button>
           </div>
           <p class="generated-url" id="output-url"><span class="output-empty">URL, 소스, 매체를 입력하면 링크가 완성됩니다.</span></p>
         </div>
+        <p class="quick-help">복사한 링크는 히스토리에도 저장됩니다. 최근 30개까지 보관합니다.</p>
 
     </div>
 
@@ -375,9 +380,10 @@ input:focus-visible {
 
 </div>
 
-<div id="toast">
-  <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M3 8l4 4 6-7" stroke="#86efac" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-  클립보드에 복사됐어요!
+<div id="toast" role="status">
+  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M3 8l4 4 6-7" stroke="#86efac" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <span id="toastText"></span>
+  <button type="button" id="toastUndo" hidden>실행 취소</button>
 </div>
 
 <script>
@@ -394,6 +400,12 @@ input:focus-visible {
     naver: 'referral',
     instagram: 'social',
     newsletter: 'email',
+  };
+
+  const INTENTS = {
+    job: { campaign: 'recruiting_2026', content: 'job_post' },
+    interview: { campaign: 'people_interview', content: 'interview_post' },
+    podcast: { source: 'youtube', campaign: 'homerecording', content: 'episode' },
   };
 
   function slug(str) {
@@ -415,6 +427,11 @@ input:focus-visible {
     const content = slug(document.getElementById('f-content').value);
 
     document.querySelectorAll('.qc-tag').forEach(b => b.setAttribute('aria-pressed', b.dataset.source === source));
+    document.querySelectorAll('.intent-chip').forEach(b => {
+      const p = INTENTS[b.dataset.intent];
+      b.setAttribute('aria-pressed', campaign === p.campaign && content === p.content && (!p.source || source === p.source));
+    });
+    saveDraft();
 
     const outputEl = document.getElementById('output-url');
     const copyBtn = document.getElementById('copy-btn');
@@ -459,7 +476,7 @@ input:focus-visible {
     copyBtn.disabled = false;
     saveBtn.disabled = false;
     copyBtn.classList.remove('copied');
-    copyBtn.textContent = '복사';
+    copyBtn.textContent = '링크 복사';
   }
 
   function isWebUrl(value) {
@@ -470,34 +487,54 @@ input:focus-visible {
     return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
 
-  function copyGenerated() {
-    if (!generatedUrl) return;
-    navigator.clipboard.writeText(generatedUrl).then(() => {
-      const copyBtn = document.getElementById('copy-btn');
-      copyBtn.classList.add('copied');
-      copyBtn.textContent = '복사됨';
-      showToast('클립보드에 복사됐어요!');
-      setTimeout(() => {
-        copyBtn.classList.remove('copied');
-        copyBtn.textContent = '복사';
-      }, 2200);
-    }).catch(() => showToast('복사에 실패했어요. 브라우저 권한을 확인해주세요.'));
+  // 실제로 복사됐을 때만 true. 실패하면 여기서 알린다
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; }
+    catch { showToast('복사에 실패했어요. 브라우저 권한을 확인해주세요.', { ok: false }); return false; }
+  }
+
+  async function copyGenerated() {
+    const url = generatedUrl;
+    if (!url || !await copyText(url)) return;
+    if (addToHistory(url)) showToast('복사하고 히스토리에 저장했어요');
+    else showToast('복사했지만 히스토리에는 저장하지 못했어요', { ok: false });
+    if (url !== generatedUrl) return; // 복사하는 사이 입력이 바뀌었다
+    const copyBtn = document.getElementById('copy-btn');
+    copyBtn.classList.add('copied');
+    copyBtn.textContent = '복사됨';
+    setTimeout(() => {
+      copyBtn.classList.remove('copied');
+      copyBtn.textContent = '링크 복사';
+    }, 2200);
   }
 
   function saveToHistory() {
     if (!generatedUrl) return;
-    addToHistory(generatedUrl);
+    if (!addToHistory(generatedUrl)) { showToast('히스토리에 저장하지 못했어요', { ok: false }); return; }
     const saveBtn = document.getElementById('btn-copy-main');
     saveBtn.textContent = '저장됨 ✓';
     showToast('히스토리에 저장됐어요!');
     setTimeout(() => { saveBtn.textContent = '히스토리에 저장'; }, 2200);
   }
 
-  function showToast(msg) {
-    const toast = document.getElementById('toast');
-    toast.lastChild.textContent = msg;
+  let toastTimer = null;
+  function showToast(msg, { ok = true, undo = null } = {}) {
+    const toast = document.getElementById('toast'), undoBtn = document.getElementById('toastUndo');
+    toast.querySelector('svg').style.display = ok ? '' : 'none';
+    document.getElementById('toastText').textContent = msg;
+    undoBtn.hidden = !undo;
+    undoBtn.onclick = undo;
     toast.classList.add('show');
-    setTimeout(() => toast.classList.remove('show'), 1800);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, undo ? 6000 : 1800);
+  }
+  function hideToast() {
+    const undoBtn = document.getElementById('toastUndo');
+    clearTimeout(toastTimer);
+    // 키보드로 실행 취소 버튼에 와 있으면 떠날 때까지 닫지 않는다
+    if (document.activeElement === undoBtn) { toastTimer = setTimeout(hideToast, 1000); return; }
+    document.getElementById('toast').classList.remove('show');
+    undoBtn.hidden = true;
   }
 
   function resetForm() {
@@ -518,12 +555,7 @@ input:focus-visible {
   }
 
   function applyIntent(intent) {
-    const presets = {
-      job: { campaign: 'recruiting_2026', content: 'job_post' },
-      interview: { campaign: 'people_interview', content: 'interview_post' },
-      podcast: { source: 'youtube', campaign: 'homerecording', content: 'episode' },
-    };
-    const p = presets[intent] || {};
+    const p = INTENTS[intent] || {};
     if (p.source) {
       document.getElementById('f-source').value = p.source;
       mediumTouched = false;
@@ -535,10 +567,36 @@ input:focus-visible {
     document.getElementById('f-url').focus();
   }
 
+  /* ── 작성 중인 값 (sessionStorage, 계정별): 메뉴를 옮겼다 돌아와도 남는다 ── */
+  const FIELDS = ['f-url', 'f-source', 'f-medium', 'f-campaign', 'f-content'];
+  let draftUid = ''; // 복원을 마친 뒤에만 채워진다. 그전에는 빈 값이 저장본을 덮지 않게 저장하지 않는다
+  function saveDraft() {
+    if (!draftUid) return;
+    const values = Object.fromEntries(FIELDS.map(id => [id, document.getElementById(id).value]));
+    try { sessionStorage.setItem('athome-utm-draft.' + draftUid, JSON.stringify({ values, mediumTouched })); } catch {}
+  }
+  function startDraft(uid) {
+    if (!uid || uid === draftUid) return;
+    if (draftUid) { draftUid = ''; resetForm(); } // 계정이 바뀌면 앞 계정의 값을 남기지 않는다
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('athome-utm-draft.' + uid) || 'null');
+      if (saved) {
+        FIELDS.forEach(id => { document.getElementById(id).value = saved.values[id] || ''; });
+        mediumTouched = !!saved.mediumTouched;
+      }
+    } catch {}
+    draftUid = uid;
+    generate();
+  }
+  document.addEventListener('athome-auth-ready', e => startDraft(e.detail?.uid));
+
   /* ── 생성 히스토리 (localStorage) ── */
   const HISTORY_KEY = 'athome-utm-history';
-  function loadHistory() { try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch { return []; } }
-  function saveHistory(list) { try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list)); } catch {} }
+  function loadHistory() {
+    try { const list = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); return Array.isArray(list) ? list.filter(h => typeof h?.u === 'string') : []; }
+    catch { return []; }
+  }
+  function saveHistory(list) { try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list)); return true; } catch { return false; } }
   function relTime(t) {
     const s = Math.floor((Date.now() - t) / 1000);
     if (s < 60) return '방금';
@@ -549,25 +607,40 @@ input:focus-visible {
   function addToHistory(url) {
     const list = loadHistory().filter(h => h.u !== url);
     list.unshift({ u: url, t: Date.now() });
-    saveHistory(list.slice(0, 30));
+    const saved = saveHistory(list.slice(0, 30));
     renderHistory();
+    return saved;
   }
-  function removeHistory(i) {
+  function removeHistory(i, byKeyboard) {
     const list = loadHistory();
-    list.splice(i, 1);
-    saveHistory(list);
+    const [gone] = list.splice(i, 1);
+    if (!gone) return;
+    if (!saveHistory(list)) { showToast('링크를 지우지 못했어요', { ok: false }); return; }
     renderHistory();
+    showToast('링크를 지웠어요', { undo: () => restoreHistory(gone) });
+    if (byKeyboard) document.getElementById('toastUndo').focus();
+  }
+  // 지운 사이에 추가된 링크는 그대로 두고 원래 시각 순서에 되돌린다
+  function restoreHistory(item) {
+    const list = loadHistory();
+    if (!list.some(h => h.u === item.u)) {
+      const at = list.findIndex(h => h.t < item.t);
+      list.splice(at < 0 ? list.length : at, 0, item);
+      if (!saveHistory(list)) { showToast('링크를 되돌리지 못했어요', { ok: false }); return; }
+    }
+    renderHistory();
+    document.querySelectorAll('.h-remove')[list.findIndex(h => h.u === item.u)]?.focus();
+    showToast('링크를 되돌렸어요');
   }
   function clearHistory() {
     if (!confirm('생성 기록을 모두 지울까요?')) return;
     saveHistory([]);
+    hideToast();
     renderHistory();
   }
-  function copyHistoryItem(i) {
+  async function copyHistoryItem(i) {
     const h = loadHistory()[i];
-    if (!h) return;
-    navigator.clipboard.writeText(h.u).then(() => showToast('클립보드에 복사됐어요!'))
-      .catch(() => showToast('복사에 실패했어요. 브라우저 권한을 확인해주세요.'));
+    if (h && await copyText(h.u)) showToast('클립보드에 복사됐어요!');
   }
   // 히스토리 항목 클릭 → 폼으로 불러오기 (UTM 파라미터는 필드로, 나머지는 원본 URL로 분해)
   function loadHistoryItem(i) {
@@ -604,19 +677,17 @@ input:focus-visible {
     return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
   }
 
-  function exportHistory() {
+  async function exportHistory() {
     const list = loadHistory();
     if (!list.length) { showToast('내보낼 히스토리가 없어요'); return; }
-    navigator.clipboard.writeText(list.map(h => h.u).join('\n')).then(() => {
-      showToast(`${list.length}개 링크를 클립보드에 복사했어요`);
-    }).catch(() => showToast('복사에 실패했어요. 브라우저 권한을 확인해주세요.'));
+    if (await copyText(list.map(h => h.u).join('\n'))) showToast(`${list.length}개 링크를 클립보드에 복사했어요`);
   }
 
   function renderHistory() {
     const list = loadHistory();
     const el = document.getElementById('history-list');
     if (!list.length) {
-      el.innerHTML = '<div class="history-empty">히스토리에 저장한 링크가 여기에 쌓입니다.</div>';
+      el.innerHTML = '<div class="history-empty">복사하거나 저장한 링크가 여기에 쌓입니다.</div>';
       return;
     }
     const indexed = list.map((h, i) => ({ h, i }));
@@ -637,8 +708,8 @@ input:focus-visible {
         <td class="h-date">${formatDate(h.t)}</td>
         <td>
           <div class="h-actions">
-            <button class="h-btn" onclick="copyHistoryItem(${i})" title="복사">⧉</button>
-            <button class="h-btn" onclick="removeHistory(${i})" title="삭제">×</button>
+            <button class="h-btn" onclick="copyHistoryItem(${i})" title="복사" aria-label="복사">⧉</button>
+            <button class="h-btn h-remove" onclick="removeHistory(${i}, event.detail === 0)" title="삭제" aria-label="삭제">×</button>
           </div>
         </td>
       </tr>`;
@@ -652,6 +723,7 @@ input:focus-visible {
 
   renderHistory();
   generate();
+  startDraft(window.__athomeUser__?.uid);
 </script>
 </body>
 </html>

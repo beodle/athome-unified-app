@@ -17,3 +17,6 @@ html,body{height:auto;overflow:visible;background:#fff}
 @media(max-width:500px){.zoom-bar [data-zoom]{display:none}.preview-scroll .preview-card-wrap[data-zoom]{width:324px;height:405px}.preview-scroll .preview-card-wrap[data-zoom] .card{transform:scale(.3)}}
 
 .ed-draft{margin:8px 0 0;font-size:13px;color:#6b6b68}.ed-draft:empty{display:none}.ed-draft.bad{color:#b3261e;font-weight:600}.ed-btn[hidden]{display:none}
+.ed-cards-head{flex-wrap:wrap;gap:10px 8px}.ed-format{display:flex;flex-wrap:wrap;gap:5px;width:100%}.ed-format .ed-btn{padding:6px 9px}button.ed-empty-box{padding:0;font-family:inherit;cursor:pointer}button.ed-empty-box:hover{background:#ffdcc7}
+/* 화면 키보드만 쓰는 기기에는 단축키 안내가 필요 없다 */
+@media(max-width:700px),(hover:none) and (pointer:coarse){.ed-hints{display:none}}

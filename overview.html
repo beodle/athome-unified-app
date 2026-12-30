@@ -6,7 +6,7 @@
   <link rel="dns-prefetch" href="https://www.gstatic.com">
   <link rel="dns-prefetch" href="https://accounts.google.com">
   <script src="./auth.js"></script>
-  <script src="./ui/icons.js"></script>
+  <script src="./ui/icons.js?v=20261230"></script>
   <script>window.__athomeNeedsFirestore__ = true;</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -133,8 +133,8 @@ button:focus-visible,
   --shadow:0 1px 2px rgba(40,30,20,.03),0 3px 14px rgba(40,30,20,.035);
 }
 </style>
-<link rel="stylesheet" href="./ui/common.css">
-<link rel="stylesheet" href="./ui/home.css">
+<link rel="stylesheet" href="./ui/common.css?v=20261230">
+<link rel="stylesheet" href="./ui/home.css?v=20261230">
 </head>
 <body>
 
@@ -143,6 +143,7 @@ button:focus-visible,
   <div class="cols" id="summary"></div>
   <div class="section"><h2>발행 일정 <span class="tag" id="scheduleCount">—</span></h2><div class="filters"><select id="schedulePeriod" aria-label="일정 기간"><option value="upcoming">앞으로 2주</option><option value="current">이번 주</option><option value="next">다음 주</option><option value="previous">지난주</option><option value="month">이번 달</option><option value="today">오늘</option></select><select id="scheduleChannel" aria-label="일정 채널"><option value="">전체 채널</option></select><div class="switch"><button type="button" id="viewList" class="on" aria-label="목록 보기"></button><button type="button" id="viewGrid" aria-label="카드 보기"></button></div></div></div>
   <div class="panel" id="schedule"><div class="empty">일정을 불러오는 중입니다.</div></div>
+  <section id="deskSection" aria-labelledby="deskTitle" hidden><div class="section"><h2 id="deskTitle">이번 주 할 일 <span class="tag" id="deskCount">—</span></h2><button class="plain" type="button" id="openDesk">콘텐츠 데스크 →</button></div><p class="muted desk-info">이 브라우저에 저장된 콘텐츠 데스크의 할 일입니다. 기한이 지난 것도 함께 보여줍니다. 다른 기기나 팀원에게는 보이지 않습니다.</p><div class="panel" id="deskTasks"></div></section>
   <div class="section"><h2>채널 성과</h2><button class="plain" id="openDashboard">성과 대시보드 →</button></div><div id="lastUpd" class="muted"></div>
   <div class="kpis cols" id="kpiTiles">
     <div class="kpi"><div class="kpi-top"><span class="kpi-label">링크드인 팔로워</span><span class="kpi-spark"></span></div><div class="kpi-val">—</div><span class="cmp"></span><div class="kpi-sub">최근 수집값, 4주 전 대비</div></div>
@@ -152,7 +153,7 @@ button:focus-visible,
   <div class="section"><h2>아이디어 노트</h2><button class="plain" id="openIdeas">공유 보드 열기 →</button></div><div class="card"><div class="ov-ideas-board" id="ovIdeasBoard"></div></div>
 </main>
 <script>
-const PRESET_COLORS = { '링크드인': '#4A77B5', '블로그': '#059669', '팟캐스트': '#E08A4F', '보도자료': '#1A1A1A', '기타': '#6B7280' };
+const PRESET_COLORS = { '링크드인': '#4A77B5', '블로그': '#059669', '팟캐스트': '#E08A4F', '기타': '#6B7280', '인스타그램': '#DB2777', '뉴스레터': '#7C3AED' };
 const FALLBACK_PALETTE = ['#2563EB','#059669','#7C3AED','#B45309','#DB2777','#0891B2'];
 
 function fmt(n){ return (n||0).toLocaleString('ko-KR'); }
@@ -293,6 +294,7 @@ async function loadKpis(){
 /* ════════ 이번 주 콘텐츠 일정 ════════ */
 let scheduleEvents=[];
 let scheduleGrid=false;
+let channelColors={}; // 캘린더의 buildChannelColors()와 같은 규칙
 function dateShift(date,days){const d=new Date(date);d.setDate(d.getDate()+days);return ymd(d)}
 function scheduleRange(key,event){
   const today=new Date(),day=ymd(today),mon=mondayOfThisWeek(),week=ymd(mon);
@@ -311,32 +313,64 @@ function renderSchedule(){
   const key=document.getElementById('schedulePeriod').value,ch=document.getElementById('scheduleChannel').value;
   const list=scheduleEvents.filter(e=>e.date&&scheduleRange(key,e)&&(!ch||e.channel===ch)).sort((a,b)=>a.date.localeCompare(b.date)||String(a.title||'').localeCompare(String(b.title||''),'ko'));
   document.getElementById('scheduleCount').textContent=list.length+'건';
+  document.querySelectorAll('.summary').forEach(b=>{const on=!ch&&b.dataset.period===key;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
   const box=document.getElementById('schedule');box.className=scheduleGrid?'schedule-grid':'panel';box.replaceChildren();
   document.getElementById('viewList').classList.toggle('on',!scheduleGrid);document.getElementById('viewGrid').classList.toggle('on',scheduleGrid);
   if(!list.length){box.innerHTML='<p class="empty">이 기간에 해당하는 일정이 없습니다.</p>';return;}
   if(!scheduleGrid){const labels=document.createElement('div');labels.className='line labels schedule-line';labels.innerHTML='<span>콘텐츠</span><span>채널</span><span>발행일</span><span>일정</span><span></span>';box.append(labels);}
-  const colors={'링크드인':'blue','블로그':'green','팟캐스트':'amber','보도자료':'purple'},icons={'링크드인':'in','블로그':'doc','팟캐스트':'mic','보도자료':'mail','기타':'book'};
+  const icons={'링크드인':'in','블로그':'doc','팟캐스트':'mic','인스타그램':'insta','뉴스레터':'mail','기타':'book'};
   for(const e of list){const date=new Date(e.date+'T00:00:00'),diff=Math.round((date-new Date(ymd(new Date())+'T00:00:00'))/864e5),button=document.createElement('button');button.type='button';button.className='line schedule-line';button.setAttribute('aria-label',e.title+' 일정 편집');button.onclick=()=>scheduleRoute(e._rowIndex);
-    const title=document.createElement('span');title.className='row schedule-title';title.innerHTML='<span class="square '+(colors[e.channel]||'')+'">'+icon(icons[e.channel]||'doc',20)+'</span><b></b>';title.lastChild.textContent=e.title||'제목 없음';const channel=document.createElement('span');channel.className='tag channel-tag '+(colors[e.channel]||'');channel.textContent=e.channel||'채널 미정';const day=document.createElement('span');day.className='date-col';day.textContent=(date.getMonth()+1)+'. '+date.getDate()+' ('+'일월화수목금토'[date.getDay()]+')';const due=document.createElement('span');due.className='due '+(diff>=0&&diff<=1?'urgent':'muted');due.textContent=diff<0?'지난 일정':diff===0?'오늘':diff===1?'내일':'D-'+diff;button.append(title,channel,day,due);button.insertAdjacentHTML('beforeend',icon('pen',16));box.append(button);}
+    const title=document.createElement('span');title.className='row schedule-title';title.innerHTML='<span class="square channel-color">'+icon(icons[e.channel]||'doc',20)+'</span><b></b>';title.lastChild.textContent=e.title||'제목 없음';button.style.setProperty('--tone',channelColors[e.channel]||'#888');const channel=document.createElement('span');channel.className='tag channel-tag channel-color';channel.textContent=e.channel||'채널 미정';const day=document.createElement('span');day.className='date-col';day.textContent=(date.getMonth()+1)+'. '+date.getDate()+' ('+'일월화수목금토'[date.getDay()]+')';const due=document.createElement('span');due.className='due '+(diff>=0&&diff<=1?'urgent':'muted');due.textContent=diff<0?'지난 일정':diff===0?'오늘':diff===1?'내일':'D-'+diff;button.append(title,channel,day,due);button.insertAdjacentHTML('beforeend',icon('pen',16));box.append(button);}
 }
 async function loadWeekCalendar(){
  try{await window.parent.athomeSheet?.settled()}catch{} // 방금 저장한 일정을 맞추는 중이면 기다린다. 옛 행 번호로 다른 일정을 열지 않게 한다
  const db=window.__athomeDb__,snap=await db.collection('calendarEvents').get();
- scheduleEvents=snap.docs.map(doc=>({ ...doc.data(),_rowIndex:Number(doc.id)}));
+ scheduleEvents=snap.docs.map(doc=>{const d=doc.data();return{...d,channel:d.channel==='보도자료'?'기타':d.channel,_rowIndex:Number(doc.id)}}); // 보도자료는 캘린더처럼 기타로 묶어 보여준다. 여기서는 저장하지 않는다
  const channels=[...new Set(scheduleEvents.map(e=>e.channel).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
+ let spare=0;channelColors={};new Set(scheduleEvents.map(e=>e.channel).filter(Boolean)).forEach(ch=>{channelColors[ch]=PRESET_COLORS[ch]||FALLBACK_PALETTE[spare++%FALLBACK_PALETTE.length]});
  const channel=document.getElementById('scheduleChannel');channel.length=1;channels.forEach(ch=>channel.add(new Option(ch,ch)));
  const cards=[['이번 주 일정','current'],['이번 달 일정','month'],['다음 주 일정','next']];
- document.getElementById('summary').innerHTML=cards.map(([label,key],i)=>'<button class="summary" type="button" data-period="'+key+'"><span><span class="row">'+icon(['tasks','folder','date'][i],18)+label+'</span><strong>'+scheduleEvents.filter(e=>e.date&&scheduleRange(key,e)).length+'</strong> 건</span>'+art(i)+'</button>').join('');
+ document.getElementById('summary').innerHTML=cards.map(([label,key],i)=>'<button class="summary" type="button" data-period="'+key+'"><span><span class="row">'+icon(['tasks','date','dateNext'][i],18)+label+'</span><strong>'+scheduleEvents.filter(e=>e.date&&scheduleRange(key,e)).length+'</strong> 건</span>'+art([0,3,4][i])+'</button>').join('');
  document.querySelectorAll('.summary').forEach(b=>b.onclick=()=>{document.getElementById('schedulePeriod').value=b.dataset.period;channel.value='';renderSchedule();});
  document.getElementById('dayInfo').textContent='오늘 일정 '+scheduleEvents.filter(e=>e.date&&scheduleRange('today',e)).length+'건';renderSchedule();
 }
-/* ════════ 최근 아이디어 ════════ */
+/* ════════ 콘텐츠 데스크 할 일 ════════
+   셸의 readDesk()로 읽기만 한다. 주와 날짜 기준은 content-desk.html의 weekly()와 같고, 지난 할 일을 더한다. */
+async function loadDeskTasks(){
+  if(parent===window||!parent.readDesk)return;
+  const uid=window.__athomeUser__.uid,box=document.getElementById('deskTasks'),count=document.getElementById('deskCount');
+  document.getElementById('deskSection').hidden=false;box.replaceChildren();count.textContent='—';
+  const projects=await parent.readDesk(uid);
+  if(window.__athomeUser__?.uid!==uid)return;
+  const shift=(d,n)=>new Date(Date.parse(d)+n*864e5).toISOString().slice(0,10);
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date()),monday=shift(today,-((new Date(today).getUTCDay()+6)%7)),sunday=shift(monday,6);
+  const tasks=projects.filter(p=>!p.archived&&!['완료','보류'].includes(p.state)).flatMap(p=>p.tasks.filter(t=>!t.done).map(t=>({text:t.text,week:t.week,due:t.due||(t.week||t===p.tasks.find(x=>!x.done&&!x.due&&!x.week)?p.due:''),project:p})))
+    .filter(t=>t.due&&t.due<=sunday||t.week&&t.week<=monday).sort((a,b)=>(a.due||sunday).localeCompare(b.due||sunday));
+  count.textContent=tasks.length+'건';
+  if(!tasks.length){box.innerHTML='<p class="empty">이 브라우저에 저장된 이번 주 할 일이 없습니다.</p>';return;}
+  const label=t=>{if(!t.due)return t.week<monday?'지난주 이전 계획':'이번 주';const d=new Date(t.due),date=(d.getUTCMonth()+1)+'. '+d.getUTCDate()+' ('+'일월화수목금토'[d.getUTCDay()]+')';return t.due<today?date+' 지남':t.due===today?'오늘':t.due===shift(today,1)?'내일':date};
+  for(const t of tasks.slice(0,8)){
+    const row=document.createElement('button');row.type='button';row.className='line desk-line';
+    const cell=(tag,cls,text)=>{const el=document.createElement(tag);el.className=cls;el.textContent=text;row.append(el)};
+    cell('b','cut',t.text);cell('span','cut muted',t.project.title);cell('span','due '+(t.due&&t.due<=today||!t.due&&t.week<monday?'urgent':'muted'),label(t));
+    row.insertAdjacentHTML('beforeend',icon('pen',16));
+    row.onclick=()=>navigateTo('content-desk?task=1&open='+encodeURIComponent(t.project.id));
+    box.append(row);
+  }
+  if(tasks.length>8){const more=document.createElement('button');more.type='button';more.className='line desk-more';more.textContent='나머지 '+(tasks.length-8)+'건은 콘텐츠 데스크에서 보기';more.onclick=()=>navigateTo('content-desk');box.append(more);}
+}
+/* ════════ 아이디어 노트 ════════ */
+// 노트에는 시간 필드가 없다. 앱이 만든 노트의 id('n'+만든 시각+임의 문자)에 담긴 시각을 쓰고, 읽을 수 없으면 0이다
+function createdAt(id){
+  const m=/^n([0-9a-z]{8})[0-9a-z]{0,5}$/.exec(id),t=m?parseInt(m[1],36):0;
+  return t>Date.UTC(2020,0,1)&&t<Date.now()+864e5?t:0;
+}
 async function loadLatestIdeas(){
   const db = window.__athomeDb__;
   const snap = await db.collection('ideaNotes').get();
-  const notes = snap.docs.map(doc => doc.data())
+  const notes = snap.docs.map(doc => ({ ...doc.data(), id: doc.id }))
     .filter(n => n.text && n.text.trim())
-    .sort((a,b) => (b.z||0) - (a.z||0))
+    .sort((a,b) => createdAt(b.id) - createdAt(a.id) || (b.z||0) - (a.z||0))
     .slice(0, 4);
 
   const board = document.getElementById('ovIdeasBoard');
@@ -352,17 +386,18 @@ async function loadLatestIdeas(){
     note.style.setProperty('--r', (n.rot || 0) + 'deg');
     note.style.background = n.color || '#FFE38F';
     note.textContent = n.text;
-    note.addEventListener('click', () => navigateTo('ideas'));
+    note.addEventListener('click', () => navigateTo('ideas?focus=' + encodeURIComponent(n.id)));
     board.appendChild(note);
   });
 }
 
 async function init(){
   try {
-    const results=await Promise.allSettled([loadKpis(), loadWeekCalendar(), loadLatestIdeas()]);
+    const results=await Promise.allSettled([loadKpis(), loadWeekCalendar(), loadLatestIdeas(), loadDeskTasks()]);
     if(results[0].status==='rejected')document.querySelectorAll('#kpiTiles .kpi-sub').forEach(el=>el.textContent='성과를 불러오지 못했습니다.');
     if(results[1].status==='rejected')document.getElementById('schedule').innerHTML='<p class="empty">일정을 불러오지 못했습니다.</p>';
     if(results[2].status==='rejected')document.getElementById('ovIdeasBoard').innerHTML='<p class="empty">아이디어를 불러오지 못했습니다.</p>';
+    if(results[3].status==='rejected')document.getElementById('deskTasks').innerHTML='<p class="empty">할 일을 불러오지 못했습니다. 콘텐츠 데스크에서 확인해주세요.</p>';
     results.filter(r=>r.status==='rejected').forEach(r=>console.error('[overview] load failed',r.reason));
   } catch (e) {
     document.getElementById('schedule').innerHTML='<p class="empty">일정을 불러오지 못했습니다.</p>';
@@ -372,6 +407,7 @@ async function init(){
 
 document.getElementById('addSchedule').onclick=()=>scheduleRoute(null);
 document.getElementById('openDashboard').onclick=()=>navigateTo('dashboard');
+document.getElementById('openDesk').onclick=()=>navigateTo('content-desk');
 document.getElementById('openIdeas').onclick=()=>navigateTo('ideas');
 document.getElementById('schedulePeriod').onchange=renderSchedule;document.getElementById('scheduleChannel').onchange=renderSchedule;document.getElementById('viewList').innerHTML=icon('list',18);document.getElementById('viewGrid').innerHTML=icon('home',18);document.getElementById('viewList').onclick=()=>{scheduleGrid=false;renderSchedule()};document.getElementById('viewGrid').onclick=()=>{scheduleGrid=true;renderSchedule()};
 if (window.__athomeUser__) init();

@@ -23,3 +23,10 @@ body{background:#fff;color:var(--ink)}.topbar{display:none}.wrap{max-width:1540p
 
 /* 비교할 기록이 없으면 빈 증감 배지를 숨긴다 */
 .cmp:empty{display:none}
+
+/* 현재 목록과 같은 기간의 카드 */
+.summary.on,.summary.on:hover{border-color:var(--hot);box-shadow:inset 0 0 0 1px var(--hot)}
+/* 채널 색은 캘린더의 PRESET_COLORS를 --tone으로 받는다 */
+.channel-color{background:color-mix(in srgb,var(--tone) 14%,white)}.square.channel-color{color:var(--tone)}
+.desk-info{margin:-6px 0 12px}.desk-line{grid-template-columns:minmax(0,1fr) 30% 16% 20px}.desk-line .due{white-space:nowrap}.desk-more{display:block;text-align:center;color:var(--muted);font-size:14px}
+@media(max-width:700px){.desk-line{grid-template-columns:minmax(0,1fr) auto}.desk-line b{grid-column:1/-1;white-space:normal}}

@@ -155,7 +155,7 @@ u { text-decoration: none; border-bottom: 3px solid currentColor; padding-bottom
   .toast { position: fixed; bottom: 88px; left: 210px; transform: translateX(-50%); background: #1A1A1A; color: #F5F4F1; padding: 10px 18px; border-radius: 8px; font-size: 13px; font-weight: 600; pointer-events: none; opacity: 0; transition: opacity 0.18s; z-index: 3000; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,0.2); }
   .toast.show { opacity: 1; }
 </style>
-<link rel="stylesheet" href="./ui/cardnews.css">
+<link rel="stylesheet" href="./ui/cardnews.css?v=20261230">
 </head>
 <body>
 <header class="workspace-head"><div><h1>카드뉴스 에디터</h1><p>카드를 편집하고 결과를 확인한 뒤 내보냅니다.</p></div></header>
@@ -201,6 +201,13 @@ u { text-decoration: none; border-bottom: 3px solid currentColor; padding-bottom
             <button data-add="insight">본문</button>
             <button data-add="outro">아웃트로</button>
           </div>
+        </div>
+        <div class="ed-format" id="formatBar" role="group" aria-label="글자 서식과 실행 취소">
+          <button class="ed-btn" type="button" data-mark="==" disabled>강조</button>
+          <button class="ed-btn" type="button" data-mark="**" disabled>볼드</button>
+          <button class="ed-btn" type="button" data-mark="__" disabled>밑줄</button>
+          <button class="ed-btn" type="button" id="undoBtn" disabled>실행 취소</button>
+          <button class="ed-btn" type="button" id="redoBtn" disabled>다시 실행</button>
         </div>
       </div>
       <div id="cardList"></div>
@@ -277,7 +284,7 @@ function undo() {
   if (!undoStack.length) { setStatus('더 이상 취소할 수 없습니다'); return; }
   redoStack.push(JSON.stringify(state));
   state = JSON.parse(undoStack.pop());
-  renderAll();
+  renderKeepingField();
   setStatus(`실행 취소 (${undoStack.length}단계 남음)`);
 }
 
@@ -286,7 +293,7 @@ function redo() {
   if (!redoStack.length) { setStatus('다시 실행할 항목이 없습니다'); return; }
   undoStack.push(JSON.stringify(state));
   state = JSON.parse(redoStack.pop());
-  renderAll();
+  renderKeepingField();
   setStatus('다시 실행');
 }
 
@@ -305,22 +312,30 @@ const $ = (s) => document.querySelector(s);
 function escapeHtml(s = '') {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
+// 편집 화면의 속성값용. escapeHtml은 결과물에도 쓰므로 바꾸지 않는다
+function escapeAttr(s = '') { return escapeHtml(s).replace(/"/g, '&quot;'); }
 function applyInline(s = '') {
   return String(s)
     .replace(/==([^=]+)==/g, '<span class="hl">$1</span>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/__([^_]+)__/g, '<u>$1</u>');
 }
+// 파일 이름과 문서 제목에는 표시 기호를 뺀 글자만 쓴다
+function stripInline(s = '') {
+  return String(s).replace(/==([^=]+)==/g, '$1').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1');
+}
 function richText(s = '') { return applyInline(escapeHtml(s)).replace(/\n/g, '<br>'); }
 
 // ---------- Render preview ----------
 function renderCover(c, m) {
   const kicker = escapeHtml(c.kicker || m.category || 'Now');
-  const lines = (c.title_lines || [m.title || '']).map(escapeHtml).join('<br>');
+  const lines = applyInline((c.title_lines || [m.title || '']).map(escapeHtml).join('<br>'));
+  // 색으로 읽을 수 없는 값(입력 중이거나 잘못된 값)이면 기본 강조 색을 쓴다
+  const accent = CSS.supports('color', c.accent_color) ? `--accent:${c.accent_color.replace(/"/g, '&quot;')};` : '';
   if (c.image_url) {
     const overlay = c.image_overlay || 'gradient';
     const focus = (typeof c.image_focus === 'number') ? c.image_focus : 30;
-    return `<section class="card card--cover-image" data-overlay="${overlay}">
+    return `<section class="card card--cover-image" data-overlay="${escapeAttr(overlay)}"${accent && ` style="${accent}"`}>
       <img class="cover-bg" data-cover="${focus}" src="${c.image_url.replace(/"/g, '&quot;')}" alt="">
       <div class="cover-overlay"></div>
       <div class="kicker">${kicker}</div>
@@ -328,7 +343,7 @@ function renderCover(c, m) {
     </section>`;
   }
   const showDeco = c.visual_hint !== 'none';
-  return `<section class="card card--cover" style="${c.accent_color ? `--accent:${c.accent_color};` : ''}">
+  return `<section class="card card--cover" style="${accent}">
     ${showDeco ? `<div class="visual-deco">${escapeHtml(m.brand_footer || 'ATHOME')}</div>` : ''}
     <div class="kicker">${kicker}</div>
     <h1 class="title">${lines}</h1>
@@ -424,6 +439,7 @@ function renderPreview() {
   pv.querySelectorAll('[data-cover]').forEach(img => {
     if (!img.complete) img.addEventListener('load', () => applyCoverFit(pv), { once: true });
   });
+  syncTools();
 }
 
 // ---------- Render editor ----------
@@ -433,9 +449,9 @@ const OVERLAY_LABELS = { gradient: '아래로 갈수록 어둡게', dark: '전�
 function field(label, value, oninput, opts = {}) {
   const id = 'f_' + Math.random().toString(36).slice(2, 8);
   const options = opts.select && (value in opts.select ? opts.select : { ...opts.select, [value]: value }); // 목록에 없는 옛 값도 유지
-  const tag = options ? `<select id="${id}">${Object.entries(options).map(([k, name]) => `<option value="${escapeHtml(k)}"${k === value ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}</select>` :
-              opts.textarea ? `<textarea id="${id}" rows="${opts.rows || 3}">${escapeHtml(value || '')}</textarea>` :
-              `<input id="${id}" value="${escapeHtml(value || '')}">`;
+  const tag = options ? `<select id="${id}">${Object.entries(options).map(([k, name]) => `<option value="${escapeAttr(k)}"${k === value ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}</select>` :
+              opts.textarea ? `<textarea id="${id}" rows="${opts.rows || 3}"${opts.rich ? ' data-rich' : ''}>${escapeHtml(value || '')}</textarea>` :
+              `<input id="${id}" value="${escapeAttr(value || '')}"${opts.rich ? ' data-rich' : ''}>`;
   setTimeout(() => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('input', (e) => { debouncedPushUndo(); oninput(e.target.value); });
@@ -473,7 +489,7 @@ function readImageFile(file, maxDim = 1350, quality = 0.85) {
 function imageField(c, label = '사진 (선택)', showPosToggle = true) {
   const inputId = 'img_' + Math.random().toString(36).slice(2, 8);
   const preview = c.image_url
-    ? `<div class="img-field-preview"><img src="${escapeHtml(c.image_url)}"><button type="button" class="ed-btn" data-remove-image>사진 제거</button></div>` : '';
+    ? `<div class="img-field-preview"><img src="${escapeAttr(c.image_url)}"><button type="button" class="ed-btn" data-remove-image>사진 제거</button></div>` : '';
   const posToggle = (c.image_url && showPosToggle) ? `<div class="img-pos-toggle">
     <button type="button" class="ed-btn${c.image_pos === 'bottom' ? ' primary' : ''}" data-pos="bottom">▼ 아래</button>
     <button type="button" class="ed-btn${c.image_pos === 'bottom' ? '' : ' primary'}" data-pos="top">▲ 위</button>
@@ -539,7 +555,7 @@ function imageField(c, label = '사진 (선택)', showPosToggle = true) {
 function syncMetaTitleFromCover() {
   const cover = state.cards.find(c => c.type === 'cover');
   if (cover && Array.isArray(cover.title_lines) && cover.title_lines.length) {
-    state.meta.title = cover.title_lines.join(' ').trim();
+    state.meta.title = stripInline(cover.title_lines.join(' ')).trim();
   }
 }
 
@@ -561,19 +577,19 @@ function renderEditor() {
     if (c.type === 'cover') {
       fields += field('상단 문구', c.kicker, v => { c.kicker = v; renderPreview(); });
       fields += field('제목 (한 줄에 하나씩)', (c.title_lines || []).join('\n'),
-        v => { c.title_lines = v.split('\n').filter(Boolean); renderPreview(); }, { textarea: true, rows: 3 });
+        v => { c.title_lines = v.split('\n').filter(Boolean); renderPreview(); }, { textarea: true, rows: 3, rich: true });
       fields += imageField(c, '커버 사진 (선택)', false);
       fields += field('사진 위 음영', c.image_overlay || 'gradient', v => { c.image_overlay = v; renderPreview(); }, { select: OVERLAY_LABELS });
-      fields += field('강조 색상 (사진이 없을 때)', c.accent_color || '#FF5D00', v => { c.accent_color = v; renderPreview(); });
+      fields += field('강조 색상', c.accent_color || '#FF5D00', v => { c.accent_color = v; renderPreview(); });
     } else if (c.type === 'quote') {
-      fields += field('본문', c.body, v => { c.body = v; renderPreview(); }, { textarea: true, rows: 6 });
+      fields += field('본문', c.body, v => { c.body = v; renderPreview(); }, { textarea: true, rows: 6, rich: true });
       fields += imageField(c);
     } else if (c.type === 'insight') {
-      fields += field('소제목 (선택)', c.headline, v => { c.headline = v; renderPreview(); });
-      fields += field('본문', c.body, v => { c.body = v; renderPreview(); }, { textarea: true, rows: 6 });
+      fields += field('소제목 (선택)', c.headline, v => { c.headline = v; renderPreview(); }, { rich: true });
+      fields += field('본문', c.body, v => { c.body = v; renderPreview(); }, { textarea: true, rows: 6, rich: true });
       fields += imageField(c);
     } else if (c.type === 'outro') {
-      fields += field('마무리 본문 (__밑줄__, **볼드**, ==강조==)', c.body || c.title || '', v => { c.body = v; delete c.title; renderPreview(); }, { textarea: true, rows: 5 });
+      fields += field('마무리 본문 (__밑줄__, **볼드**, ==강조==)', c.body || c.title || '', v => { c.body = v; delete c.title; renderPreview(); }, { textarea: true, rows: 5, rich: true });
       fields += imageField(c);
     }
 
@@ -592,7 +608,7 @@ function renderEditor() {
       b.addEventListener('click', () => {
         const action = b.dataset.action;
         pushUndo();
-        if (action === 'delete') { state.cards.splice(idx, 1); showToast('카드 삭제됨 · ⌘Z로 취소'); }
+        if (action === 'delete') { state.cards.splice(idx, 1); showToast('카드를 삭제했습니다. 실행 취소를 누르면 되돌립니다'); }
         else if (action === 'up' && idx > 0) [state.cards[idx-1], state.cards[idx]] = [state.cards[idx], state.cards[idx-1]];
         else if (action === 'down' && idx < state.cards.length - 1) [state.cards[idx+1], state.cards[idx]] = [state.cards[idx], state.cards[idx+1]];
         renderAll();
@@ -602,11 +618,41 @@ function renderEditor() {
   });
 
   if (!state.cards.length) {
-    list.innerHTML = `<div class="ed-empty"><div class="ed-empty-box" aria-hidden="true">＋</div><p>카드를 추가하면 이곳에서 내용을 편집할 수 있습니다.</p></div>`;
+    list.innerHTML = `<div class="ed-empty"><button type="button" class="ed-empty-box" aria-label="첫 커버 추가">＋</button><p>버튼을 눌러 첫 커버를 추가하세요.<br>카드가 있으면 결과물을 저장할 수 있습니다.</p></div>`;
+    list.querySelector('.ed-empty-box').addEventListener('click', () => { addCard('cover'); list.querySelector('[data-rich]').focus(); });
   }
 }
 
 function renderAll() { renderEditor(); renderPreview(); }
+
+// 실행 취소는 입력란을 새로 그린다. 쓰던 입력란과 선택 영역을 그대로 되돌려 준다
+function renderKeepingField() {
+  const all = () => [...document.querySelectorAll('#cardList input, #cardList textarea')];
+  const old = all(), i = old.indexOf(document.activeElement), el = old[i];
+  const range = el?.matches('[type=file], [type=range]') ? null : el && [el.selectionStart, el.value.length - el.selectionEnd];
+  renderAll();
+  const now = all(), next = now[i];
+  if (!next || now.length !== old.length || next.type !== el.type) return;
+  next.focus({ preventScroll: true });
+  if (range) next.setSelectionRange(range[0], Math.max(range[0], next.value.length - range[1]));
+}
+
+// 서식을 넣을 입력란. Tab으로 서식 버튼에 옮겨 가도 기억한다
+let richEl = null;
+function richTarget() {
+  const now = document.activeElement;
+  if (now?.matches('[data-rich]')) richEl = now;
+  else if (!now?.closest('#formatBar')) richEl = null;
+  return richEl?.isConnected ? richEl : null;
+}
+// 지금 누를 수 있는 버튼만 켠다. 모든 편집이 미리보기를 다시 그린 뒤 부른다
+function syncTools() {
+  ['#saveJson', '#exportHtml', '#exportPdf', '#exportPngAll'].forEach(id => { $(id).disabled = !state.cards.length; });
+  const rich = !!richTarget();
+  document.querySelectorAll('[data-mark]').forEach(b => { b.disabled = !rich; });
+  $('#undoBtn').disabled = !undoStack.length && _fieldSnapshot === null;
+  $('#redoBtn').disabled = !redoStack.length || _fieldSnapshot !== null;
+}
 
 // ---------- 자동 저장 ----------
 /* 작업을 이 브라우저의 IndexedDB에 계정별로 보관한다(사진이 커서 localStorage에는 안 들어간다).
@@ -665,6 +711,7 @@ function replaceWork(next, keep = keepPrevious) {
   flushFieldUndo();
   try { state = next; renderAll(); } catch (err) { state = before; renderAll(); throw err; }
   undoStack.push(json); if (undoStack.length > MAX_UNDO) undoStack.shift(); redoStack = [];
+  syncTools();
   if (hasWork(before) && json !== JSON.stringify(next)) keep(json); // 빈 작업은 보관하지 않는다
   writeDraft();
 }
@@ -733,17 +780,19 @@ $('#addTrigger')?.addEventListener('click', (e) => {
 document.addEventListener('click', () => $('#addMenu')?.classList.remove('open'));
 
 // ---------- Add card ----------
+function addCard(type) {
+  const blank = { cover: { type: 'cover', kicker: 'Now', title_lines: ['새 커버'] },
+                  quote: { type: 'quote', body: '' },
+                  insight: { type: 'insight', body: '' },
+                  outro: { type: 'outro', body: '' } }[type];
+  pushUndo();
+  state.cards.push(blank);
+  renderAll();
+}
 document.querySelectorAll('[data-add]').forEach(b => {
   b.addEventListener('click', () => {
     $('#addMenu')?.classList.remove('open');
-    const type = b.dataset.add;
-    const blank = { cover: { type: 'cover', kicker: 'Now', title_lines: ['새 커버'] },
-                    quote: { type: 'quote', body: '' },
-                    insight: { type: 'insight', body: '' },
-                    outro: { type: 'outro', body: '' } }[type];
-    pushUndo();
-    state.cards.push(blank);
-    renderAll();
+    addCard(b.dataset.add);
   });
 });
 
@@ -932,13 +981,17 @@ startDraft(window.__athomeUser__?.uid);
 
 // ---------- 인라인 마크업 단축키 ----------
 function toggleWrap(el, marker) {
-  const start = el.selectionStart, end = el.selectionEnd;
+  let start = el.selectionStart, end = el.selectionEnd;
   if (start === end) return;
+  flushFieldUndo(); // 방금 친 글과 서식을 따로 취소할 수 있게 나눈다
+  const m = marker;
+  // 기호 안쪽 글자만 골랐으면 기호까지 넓혀서 벗긴다. 앞에 놓인 기호가 홀수 개일 때만 감싸인 글자다
+  const line = el.value.slice(el.value.lastIndexOf('\n', start - 1) + 1, start);
+  if (line.endsWith(m) && el.value.startsWith(m, end) && line.split(m).length % 2 === 0) { start -= m.length; end += m.length; }
   const before = el.value.slice(0, start);
   const sel = el.value.slice(start, end);
   const after = el.value.slice(end);
   let next, caretEnd;
-  const m = marker;
   if (sel.startsWith(m) && sel.endsWith(m) && sel.length >= m.length * 2) {
     const inner = sel.slice(m.length, -m.length);
     next = before + inner + after;
@@ -951,6 +1004,8 @@ function toggleWrap(el, marker) {
   el.value = next;
   el.setSelectionRange(start, caretEnd);
   el.dispatchEvent(new Event('input', { bubbles: true }));
+  flushFieldUndo();
+  syncTools();
 }
 
 document.addEventListener('keydown', (e) => {
@@ -964,7 +1019,26 @@ document.addEventListener('keydown', (e) => {
   const map = { e: '==', b: '**', u: '__' };
   if (!(key in map)) return;
   e.preventDefault();
-  toggleWrap(el, map[key]);
+  if (el.matches('[data-rich]')) toggleWrap(el, map[key]); // 서식이 결과물에 적용되는 입력란에서만
+});
+
+// ---------- 서식, 실행 취소 버튼 ----------
+// 누를 때 입력란의 초점과 선택 영역을 빼앗지 않는다
+$('#formatBar').addEventListener('mousedown', e => e.preventDefault());
+$('#formatBar').addEventListener('click', (e) => {
+  const mark = e.target.closest('[data-mark]')?.dataset.mark, el = richTarget();
+  if (!mark || !el) return;
+  if (el.selectionStart === el.selectionEnd) showToast('서식을 넣을 글자를 먼저 선택해 주세요');
+  else toggleWrap(el, mark);
+});
+$('#undoBtn').addEventListener('click', undo);
+$('#redoBtn').addEventListener('click', redo);
+document.addEventListener('focusin', syncTools);
+document.addEventListener('focusout', () => setTimeout(syncTools, 0));
+
+// 단축키 안내는 Mac이 아니면 Ctrl로 적는다
+if (!/Mac|iPhone|iPad/.test(navigator.platform)) document.querySelectorAll('.ed-hints kbd').forEach(k => {
+  k.textContent = k.textContent.replace('⌘', 'Ctrl+').replace('⇧', 'Shift+');
 });
 </script>
 </body>

@@ -349,9 +349,6 @@
       outline: 1px solid #fcd9cc;
       outline-offset: -1px;
     }
-    .cal-cell.this-week.today {
-      outline: 2px solid var(--color-accent);
-    }
 
     /* ── 모션 감소 ── */
     @media (prefers-reduced-motion: reduce) {
@@ -361,17 +358,6 @@
     /* ── 과거 항목 dim ── */
     .event-card.past {
       opacity: 0.4;
-    }
-
-    /* ── URL 있는 카드 ── */
-    .event-card.has-url:hover {
-      filter: brightness(1.1);
-    }
-    .event-card .url-hint {
-      font-size: 9px;
-      opacity: 0.6;
-      display: block;
-      margin-top: 2px;
     }
 
     /* ── 저장 중 토스트 ── */
@@ -509,8 +495,8 @@
       cursor: not-allowed;
     }
   </style>
-  <link rel="stylesheet" href="./ui/common.css">
-  <link rel="stylesheet" href="./ui/cal.css">
+  <link rel="stylesheet" href="./ui/common.css?v=20261230">
+  <link rel="stylesheet" href="./ui/cal.css?v=20261230">
 </head>
 <body class="bg-cool-gray">
 
@@ -528,12 +514,11 @@
     >시트 열기 ↗</a>
     <div class="header-actions">
       <button class="btn-add" id="btn-add">＋ 일정 추가</button>
-      <button class="btn-refresh" id="btn-refresh" title="새로고침">↻</button>
     </div>
   </header>
 
   <!-- 저장 토스트 -->
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast" role="status"></div>
 
   <!-- 일정 추가 모달 -->
   <div class="modal-overlay" id="add-modal" hidden>
@@ -559,6 +544,10 @@
         <label for="f-url">URL <a id="f-url-open" target="_blank" rel="noopener noreferrer" hidden>열기 ↗</a></label>
         <input type="text" id="f-url" placeholder="(선택) 발행 후 링크" autocomplete="off">
       </div>
+      <div class="modal-desk" id="to-desk" hidden>
+        <button type="button" id="btn-to-desk" aria-describedby="to-desk-help">데스크에서 작업 시작</button>
+        <p class="muted" id="to-desk-help">저장된 제목, 채널, 발행 예정일, 비고를 콘텐츠 데스크로 복사합니다. 이후에는 한쪽을 고쳐도 다른 쪽은 바뀌지 않습니다.</p>
+      </div>
       <div class="modal-error" id="add-modal-error"></div>
       <div class="modal-actions">
         <button type="button" class="btn-delete" id="btn-add-delete" hidden>삭제</button>
@@ -573,7 +562,7 @@
       <h1>콘텐츠 캘린더</h1>
       <div class="cal-page-actions">
         <button class="btn-add primary" id="btn-page-add" type="button">＋ 일정 추가</button>
-        <button class="btn-refresh" id="btn-page-refresh" type="button" aria-label="새로고침">↻ 새로고침</button>
+        <button class="btn-refresh" id="btn-page-refresh" type="button" title="Google 시트에서 직접 고친 일정을 앱으로 가져옵니다">↻ 시트에서 가져오기</button>
         <a class="btn" href="https://docs.google.com/spreadsheets/d/1bnLQypIuMb0gw0RxzwYVkqGBdN8KSA4_TXSuogaOWak/edit?gid=658998951#gid=658998951" target="_blank" rel="noopener noreferrer">시트 열기 ↗</a>
       </div>
     </div>
@@ -608,6 +597,8 @@
     <div class="cal-grid" id="cal-grid">
       <div class="status-msg">데이터 불러오는 중...</div>
     </div>
+    <!-- 좁은 화면의 월간 격자에서 고른 날짜의 일정 -->
+    <section class="cal-day" id="cal-day" aria-live="polite" hidden></section>
     <div class="panel cal-list" id="cal-list" hidden></div>
 
     <!-- 발행 예정 요약 -->
@@ -615,8 +606,8 @@
 
   </main>
 
-  <script src="./ui/mirror.js"></script>
-  <script src="./ui/cal.js"></script>
+  <script src="./ui/mirror.js?v=20261230"></script>
+  <script src="./ui/cal.js?v=20261230"></script>
   <script>
     /* ────────────────────────────────────────────
        설정값
@@ -631,8 +622,10 @@
     /* ────────────────────────────────────────────
        채널 색상
     ──────────────────────────────────────────── */
-    const PRESET_COLORS  = { '링크드인': '#4A77B5', '블로그': '#059669', '팟캐스트': '#E08A4F', '보도자료': '#1A1A1A', '기타': '#6B7280' };
+    const PRESET_COLORS  = { '링크드인': '#4A77B5', '블로그': '#059669', '팟캐스트': '#E08A4F', '인스타그램': '#DB2777', '뉴스레터': '#7C3AED', '기타': '#6B7280' };
     const FALLBACK_PALETTE = ['#2563EB','#059669','#7C3AED','#B45309','#DB2777','#0891B2'];
+    // 보도자료는 기타로 묶어 보여준다. 시트와 대조하고 저장하는 값(ev.channel)은 원래대로 둔다
+    const shownChannel = ch => ch === '보도자료' ? '기타' : ch || '';
     let channelColors = {};
 
     /* ────────────────────────────────────────────
@@ -653,6 +646,7 @@
 
     /* ── 드래그 상태 ── */
     let draggingRowIndex = null; // 드래그 중인 이벤트의 _rowIndex
+    let afterDrag = null;        // 드래그 중에 도착한 시트 내용은 드래그가 끝난 뒤 화면에 보여준다
 
     /* ── 모달 편집 상태 ── */
     let editingOriginal = null; // 편집 창을 열 때의 일정 값. 저장 직전 시트의 행과 대조한다
@@ -661,12 +655,34 @@
     let pendingIntent = calQuery.get('add') === '1' ? { type: 'add' } :
       /^\d+$/.test(calQuery.get('edit') || '') ? { type: 'edit', row: Number(calQuery.get('edit')) } : null;
     let eventsLoaded = false;
+    // 콘텐츠 데스크에서 넘어온 제목, 채널, 발행일. 새로고침 때 다시 채우지 않도록 읽는 즉시 지운다
+    let deskHandoff = null;
+    if (pendingIntent?.type === 'add') {
+      try {
+        const raw = sessionStorage.getItem('athome.calendar-handoff');
+        sessionStorage.removeItem('athome.calendar-handoff');
+        deskHandoff = JSON.parse(raw);
+      } catch (e) {}
+    }
+
+    function openFromDesk() {
+      const from = deskHandoff, uid = window.__athomeUser__?.uid;
+      deskHandoff = null;
+      openAddModal();
+      if (!uid || from?.uid !== uid || typeof from.title !== 'string' || typeof from.channel !== 'string') return;
+      document.getElementById('f-title').value = from.title;
+      document.getElementById('f-channel').value = shownChannel(from.channel); // 선택지에 없으면 빈 채로 남고, 저장할 때 고르라고 안내한다
+      const dated = /^\d{4}-\d\d-\d\d$/.test(from.date);
+      if (dated) document.getElementById('f-date').value = from.date;
+      document.getElementById('f-date').focus();
+      showToast(dated ? '데스크의 제목, 채널, 발행일을 채웠어요. 확인하고 저장을 눌러 주세요.' : '데스크의 제목과 채널을 채웠어요. 날짜를 정하고 저장을 눌러 주세요.', false, 5000);
+    }
 
     function fulfillPendingIntent() {
       if (!pendingIntent || !eventsLoaded) return;
       const intent = pendingIntent;
       pendingIntent = null;
-      if (intent.type === 'add') openAddModal();
+      if (intent.type === 'add') openFromDesk();
       else {
         const ev = allEvents.find(item => item._rowIndex === intent.row);
         if (!ev) { showToast('해당 일정을 찾지 못했어요.', true); return; }
@@ -683,18 +699,18 @@
     /* ────────────────────────────────────────────
        토스트
     ──────────────────────────────────────────── */
-    function showToast(msg, isError = false) {
+    function showToast(msg, isError = false, ms = 2500) {
       const t = document.getElementById('toast');
       t.textContent = msg;
       t.className = 'toast show' + (isError ? ' error' : '');
       clearTimeout(t._timer);
-      t._timer = setTimeout(() => { t.className = 'toast'; }, 2500);
+      t._timer = setTimeout(() => { t.className = 'toast'; }, ms);
     }
 
     /* ────────────────────────────────────────────
        시트 편집 권한 (Google OAuth)
        앱 로그인은 신원 확인이고 시트 쓰기 권한은 따로 받아야 한다. 별도 로그인 단계를 두지 않고,
-       저장이나 삭제를 누르는 순간 권한이 없거나 만료됐을 때만 Google에 요청한다.
+       저장, 삭제, 시트에서 가져오기를 누르는 순간 권한이 없거나 만료됐을 때만 Google에 요청한다.
        Google 창은 사용자의 클릭에서만 열리므로 자동 갱신은 하지 않는다.
        권한은 받은 앱 계정(uid)에만 쓰고, 셸에서 로그아웃하면 지운다(ui/shell.js).
     ──────────────────────────────────────────── */
@@ -746,7 +762,7 @@
           prompt: chooseAccount ? 'select_account' : '',
           callback: response => done(() => {
             if (response.error || !response.access_token) { reject(fail('시트 편집 권한을 받지 못했어요. 다시 눌러 권한을 허용해 주세요.')); return; }
-            if (window.__athomeUser__?.uid !== user.uid) { reject(fail('로그인한 계정이 바뀌어 저장하지 않았어요.')); return; }
+            if (window.__athomeUser__?.uid !== user.uid) { reject(fail('로그인한 계정이 바뀌어 진행하지 않았어요.')); return; }
             chooseAccount = false;
             saveEditSession({ token: response.access_token, exp: Date.now() + (Number(response.expires_in) || 3600) * 1000, uid: user.uid });
             hasEditPermission();
@@ -754,7 +770,7 @@
           }),
           error_callback: error => done(() => reject(fail(error?.type === 'popup_failed_to_open'
             ? '브라우저가 Google 창을 막았어요. 주소창에서 팝업을 허용하고 다시 눌러 주세요.'
-            : 'Google 창이 닫혀 저장하지 않았어요. 다시 눌러 주세요.'))),
+            : 'Google 창이 닫혀 진행하지 않았어요. 다시 눌러 주세요.'))),
         };
         if (!chooseAccount && user.email) options.login_hint = user.email;
         google.accounts.oauth2.initTokenClient(options).requestAccessToken();
@@ -787,7 +803,7 @@
     }
 
     document.getElementById('btn-page-add').addEventListener('click', () => requestEditIntent({ type: 'add' }));
-    document.getElementById('btn-page-refresh').addEventListener('click', () => document.getElementById('btn-refresh').click());
+    document.getElementById('btn-page-refresh').addEventListener('click', pullFromSheet);
 
     /* ────────────────────────────────────────────
        Sheets API 쓰기
@@ -873,6 +889,7 @@
 
     // 드래그로 날짜 옮기기. 놓는 동작에서는 Google 창이 막힐 수 있어, 권한이 없으면 편집 창에서 저장으로 이어 간다.
     async function moveEvent(rowIndex, dateStr, year = currentYear, month = currentMonth) {
+      draggingRowIndex = null; // 화면을 다시 그리면 끌던 카드가 사라져 dragend를 받지 못할 수 있다
       const ev = allEvents.find(item => item._rowIndex === rowIndex);
       if (!ev || ev.date === dateStr) return;
       if (!hasEditPermission()) {
@@ -1062,23 +1079,33 @@
     }
     const waitUpTo = (work, ms) => Promise.race([work, new Promise(resolve => setTimeout(resolve, ms, 'slow'))]);
 
-    // 'ok' 맞춤, 'slow' 아직 진행 중, 'fail' 실패(다음 자동 동기화가 맞춘다)
-    function matchMirrorToSheet() {
-      const writes = startedWrites;
-      return waitUpTo(mirrorHost().mirror(sheetUrl(), accessToken).then(events => {
-        if (!events) return 'fail';
-        // 이 화면에서 새로 고치는 중이면 화면은 그대로 둔다. 그 쓰기가 끝나면 다시 맞춘다
-        const shown = new Map(allEvents.map(ev => [ev._rowIndex, ev]));
-        const changed = shown.size !== events.length || events.some(ev => !shown.has(ev._rowIndex) || !sameEvent(shown.get(ev._rowIndex), ev));
-        if (changed && !queuedWrites && writes === startedWrites && draggingRowIndex == null) {
-          allEvents = events.map(ev => ({ ...ev }));
-          buildChannelColors(allEvents);
-          renderFilters();
-          renderAll();
-        }
-        return 'ok';
-      }), 4000);
+    function showEvents(events) {
+      allEvents = events;
+      eventsLoaded = true;
+      buildChannelColors(allEvents);
+      if (activeFilter !== 'all' && !channelColors[activeFilter]) activeFilter = 'all'; // 고른 채널의 일정이 모두 사라졌을 때
+      renderFilters();
+      renderAll();
     }
+
+    // 사본과 화면을 시트에 맞춘다. 맞추면 'ok', 실패하면 'fail'(다음 자동 동기화가 맞춘다)
+    function mirrorAndShow() {
+      const writes = startedWrites;
+      return mirrorHost().mirror(sheetUrl(), accessToken).then(events => {
+        if (!events) return 'fail';
+        const show = () => {
+          // 이 화면에서 새로 고치는 중이면 화면은 그대로 둔다. 그 쓰기가 끝나면 다시 맞춘다
+          if (queuedWrites || writes !== startedWrites) return;
+          const shown = new Map(allEvents.map(ev => [ev._rowIndex, ev]));
+          if (shown.size !== events.length || events.some(ev => !shown.has(ev._rowIndex) || !sameEvent(shown.get(ev._rowIndex), ev))) showEvents(events.map(ev => ({ ...ev })));
+        };
+        if (draggingRowIndex == null) show(); else afterDrag = show;
+        return 'ok';
+      });
+    }
+
+    // 4초까지만 기다린다. 'slow'는 아직 진행 중이라는 뜻이고, 나중에 끝나면 화면도 바뀐다
+    const matchMirrorToSheet = () => waitUpTo(mirrorAndShow(), 4000);
 
     // 시트에 쓰는 도중 화면을 떠나면 결과를 들을 수 없다. 잠시 뒤 셸이 시트를 읽어 맞추게 한다
     window.addEventListener('pagehide', () => {
@@ -1094,10 +1121,84 @@
     }
 
     /* ────────────────────────────────────────────
+       시트에서 가져오기
+       시트에서 직접 고친 일정은 자동 동기화가 돌 때까지 앱에 보이지 않는다. 누르면 바로 맞춘다.
+       맞추지 못하면 이유를 알리고 앱에 있는 일정(Firestore)을 다시 불러온다.
+    ──────────────────────────────────────────── */
+    async function pullFromSheet() {
+      const btn = document.getElementById('btn-page-refresh');
+      const label = (text = '↻ 시트에서 가져오기') => { btn.textContent = text; };
+      if (queuedWrites) { showToast('일정을 저장하는 중이에요. 끝난 뒤 다시 눌러 주세요.'); return; }
+
+      // 권한 요청 앞에는 await를 두지 않는다(ensureEditPermission 참고)
+      if (!hasEditPermission()) {
+        label('Google 확인 중…');
+        try {
+          const pending = askEditPermission();
+          if (permissionWait && !permissionWait.btn) permissionWait.btn = btn;
+          await pending;
+        } catch (err) {
+          if (err.quiet) { if (permissionWait?.btn !== btn) label(); return; }
+          label();
+          await showAppCopy(err.message);
+          return;
+        }
+      }
+
+      const writes = startedWrites;
+      btn.disabled = true;
+      label('가져오는 중…');
+      try {
+        if (!sheetNameReady) await waitUpTo(fetchSheetName(), 4000);
+        const work = mirrorAndShow();
+        let result = await waitUpTo(work, 4000);
+        if (result === 'slow') {
+          if (writes === startedWrites) showToast('가져오는 데 시간이 걸리고 있어요. 끝나면 화면에 바로 보여드릴게요.', false, 5000);
+          result = await work;
+        }
+        if (result === 'ok') fulfillPendingIntent();
+        if (writes !== startedWrites) return; // 그 사이 시작한 저장이 결과를 직접 알린다
+        if (result === 'ok') showToast('✓ 시트의 최신 일정을 가져왔어요.');
+        else await showAppCopy(await pullFailure());
+      } finally {
+        btn.disabled = false;
+        label();
+      }
+    }
+
+    // 맞추기는 성공 여부만 알려 준다. 권한 문제인지 시트를 한 번 읽어 구분한다
+    async function pullFailure() {
+      const err = await waitUpTo(readSheetEvents().then(() => null, e => e), 4000);
+      if (!err || !isPermissionError(err)) return '시트에서 가져오지 못했어요. 잠시 뒤 다시 눌러 주세요.';
+      permissionMessage(err);
+      return err.status === 403
+        ? '이 Google 계정으로는 시트를 볼 수 없어요. 다시 누르면 다른 계정을 고를 수 있어요.'
+        : 'Google 권한이 만료돼 가져오지 못했어요. 다시 누르면 권한을 새로 받을게요.';
+    }
+
+    async function showAppCopy(reason) {
+      const writes = startedWrites;
+      const events = await waitUpTo(loadEvents().catch(() => 'fail'), 8000);
+      if (!Array.isArray(events)) { showToast(`${reason} 앱에 있는 일정도 새로 불러오지 못했어요.`, true, 6000); return; }
+      if (!queuedWrites && writes === startedWrites && draggingRowIndex == null) showEvents(events);
+      showToast(`${reason} 지금은 앱에 있는 일정을 보여드려요.`, true, 6000);
+      fulfillPendingIntent();
+    }
+
+    // 캘린더를 열 때 이미 받아 둔 권한이 있으면 조용히 한 번 맞춘다. 권한 창은 띄우지 않는다
+    let matchedOnOpen = false;
+    async function matchOnOpen() {
+      if (matchedOnOpen || !hasEditPermission()) return;
+      matchedOnOpen = true;
+      if (!sheetNameReady) await waitUpTo(fetchSheetName(), 4000);
+      if (hasEditPermission()) mirrorAndShow();
+    }
+
+    /* ────────────────────────────────────────────
        채널 색상 빌드
     ──────────────────────────────────────────── */
     function buildChannelColors(events) {
-      const channels = [...new Set(events.map(e => e.channel).filter(Boolean))];
+      const channels = [...new Set(events.map(e => shownChannel(e.channel)).filter(Boolean))];
       let paletteIdx = 0;
       channelColors = {};
       channels.forEach(ch => {
@@ -1154,13 +1255,12 @@
     }
 
     /* ────────────────────────────────────────────
-       유틸: 이번 주 범위
+       유틸: 이번 주 범위 (월~일. 홈, 콘텐츠 데스크와 같다)
     ──────────────────────────────────────────── */
     function getThisWeekRange() {
       const now = new Date();
       now.setHours(0, 0, 0, 0);
-      const day = now.getDay();
-      const mon = new Date(now); mon.setDate(now.getDate() - day);
+      const mon = new Date(now); mon.setDate(now.getDate() - (now.getDay() + 6) % 7);
       const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
       return { mon, sun };
     }
@@ -1201,25 +1301,24 @@
     /* ────────────────────────────────────────────
        카드 생성
     ──────────────────────────────────────────── */
+    const isWebUrl = url => /^https?:\/\//i.test(url || '');
+
     function makeCard(ev) {
       const isPast = ev.date && new Date(ev.date) < (() => {
         const t = new Date(); t.setHours(0,0,0,0); return t;
       })();
 
       const card = document.createElement('div');
-      card.className = `event-card${isPast ? ' past' : ''}${ev.url ? ' has-url' : ''}`;
-      const color = channelColors[ev.channel] || '#888';
+      card.className = `event-card${isPast ? ' past' : ''}`;
+      const color = channelColors[shownChannel(ev.channel)] || '#888';
       card.style.backgroundColor = color;
       card.style.color = '#fff';
       card.style.setProperty('--tone', color);
 
-      // URL 클릭 이동 (드래그 중엔 차단)
-      if (ev.url) {
-        card.style.cursor = 'pointer';
-        card.addEventListener('click', () => {
-          if (!draggingRowIndex) window.open(ev.url, '_blank', 'noopener');
-        });
-      }
+      // 카드를 누르면 목록 보기처럼 수정 창을 연다. 드래그한 뒤에는 브라우저가 click을 보내지 않는다. 키보드로는 ✎ 버튼을 쓴다
+      card.addEventListener('click', () => {
+        if (draggingRowIndex == null) openEditModal(ev);
+      });
 
       // ── 드래그 가능 ──
       card.draggable = true;
@@ -1235,6 +1334,7 @@
       card.addEventListener('dragend', () => {
         card.classList.remove('dragging');
         draggingRowIndex = null;
+        if (afterDrag) { setTimeout(afterDrag); afterDrag = null; } // 옮기기가 저장을 시작했으면 그쪽이 화면을 맞춘다
       });
 
       const editBtn = document.createElement('button');
@@ -1253,18 +1353,25 @@
 
       const badge = document.createElement('span');
       badge.className = 'channel-badge';
-      badge.textContent = ev.channel;
+      badge.textContent = shownChannel(ev.channel);
       card.appendChild(badge);
 
       const titleEl = document.createElement('span');
       titleEl.textContent = ev.title;
       card.appendChild(titleEl);
 
-      if (ev.url) {
-        const hint = document.createElement('span');
-        hint.className = 'url-hint';
-        hint.textContent = '↗ 바로가기';
-        card.appendChild(hint);
+      if (isWebUrl(ev.url)) {
+        const link = document.createElement('a');
+        link.className = 'card-link';
+        link.href = ev.url;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.draggable = false;
+        link.textContent = '↗';
+        link.title = '발행한 글 열기';
+        link.setAttribute('aria-label', ev.title + ' 발행한 글 새 창으로 열기');
+        link.addEventListener('click', e => e.stopPropagation());
+        card.appendChild(link);
       }
 
       if (ev.note) {
@@ -1283,6 +1390,8 @@
       const cell = document.createElement('div');
       cell.className = 'cal-cell other-month';
       cell.dataset.date = dateStr;
+      const { mon, sun } = getThisWeekRange(), cellDate = new Date(targetYear, targetMonth, dayNum);
+      if (cellDate >= mon && cellDate <= sun) cell.classList.add('this-week');
 
       const dayEl = document.createElement('span');
       dayEl.className = 'day-num';
@@ -1290,7 +1399,7 @@
       cell.appendChild(dayEl);
 
       // 해당 날짜 이벤트 표시 (흐리게)
-      const filtered = activeFilter === 'all' ? allEvents : allEvents.filter(e => e.channel === activeFilter);
+      const filtered = activeFilter === 'all' ? allEvents : allEvents.filter(e => shownChannel(e.channel) === activeFilter);
       filtered.filter(e => e.date === dateStr).forEach(ev => cell.appendChild(makeCard(ev)));
 
       // 드롭 타겟
@@ -1321,7 +1430,7 @@
 
       const filtered = activeFilter === 'all'
         ? events
-        : events.filter(e => e.channel === activeFilter);
+        : events.filter(e => shownChannel(e.channel) === activeFilter);
 
       const grid = document.getElementById('cal-grid');
       grid.innerHTML = '';
@@ -1369,7 +1478,7 @@
         // ── 셀 클릭 → 해당 날짜로 일정 추가 ──
         cell.classList.add('cal-cell--clickable');
         cell.addEventListener('click', e => {
-          // 카드(일정) 클릭은 기존 동작(URL 열기) 유지 — 빈 영역/날짜 숫자 클릭만 추가로 인식
+          // 카드(일정) 클릭은 수정 창을 연다. 빈 영역/날짜 숫자 클릭만 추가로 인식
           if (e.target === cell || e.target.classList.contains('day-num')) {
             openAddModal(dateStr);
           }
@@ -1416,7 +1525,7 @@
     function renderUnscheduled(events) {
       const filtered = activeFilter === 'all'
         ? events
-        : events.filter(e => e.channel === activeFilter);
+        : events.filter(e => shownChannel(e.channel) === activeFilter);
 
       let section = document.getElementById('unscheduled-section');
       if (!section) {
@@ -1441,39 +1550,40 @@
     }
 
     /* ────────────────────────────────────────────
-       발행 예정 카운트
+       하단 요약: 보고 있는 달과 앞으로 전체. 채널 필터를 따른다
     ──────────────────────────────────────────── */
     function renderUpcoming(events, year, month) {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
-      const upcoming = events.filter(e => e.date && new Date(e.date) >= today);
-
-      const publishedInMonth = events.filter(e => {
+      const filtered = activeFilter === 'all' ? events : events.filter(e => shownChannel(e.channel) === activeFilter);
+      const upcoming = filtered.filter(e => e.date && new Date(e.date) >= today);
+      const inMonth = filtered.filter(e => {
         if (!e.date) return false;
         const d = new Date(e.date);
         return d.getFullYear() === year && d.getMonth() === month;
       });
 
-      const cards = [`
-        <div class="upcoming-card">
-          <span class="u-num dark">${publishedInMonth.length}</span>
-          <span class="u-label">${month + 1}월 발행</span>
-        </div>`, `
-        <div class="upcoming-card">
-          <span class="u-num">${upcoming.length}</span>
-          <span class="u-label">전체 발행 예정</span>
-        </div>`];
-
-      Object.entries(channelColors).forEach(([ch, color]) => {
-        const count = upcoming.filter(e => e.channel === ch).length;
-        cards.push(`
-          <div class="upcoming-card">
-            <span class="u-num" style="color:${color}">${count}</span>
-            <span class="u-label">${ch}</span>
-          </div>`);
-      });
-
-      document.getElementById('upcoming-section').innerHTML = cards.join('');
+      const section = document.getElementById('upcoming-section');
+      section.replaceChildren();
+      const group = items => {
+        const box = document.createElement('div');
+        box.className = 'upcoming-group';
+        items.forEach(([label, count, color]) => {
+          const card = document.createElement('div'); card.className = 'upcoming-card';
+          const num = document.createElement('span'); num.className = 'u-num'; num.textContent = count;
+          if (color) num.style.color = color;
+          const name = document.createElement('span'); name.className = 'u-label'; name.textContent = label;
+          card.append(num, name);
+          box.append(card);
+        });
+        section.append(box);
+      };
+      const channel = activeFilter === 'all' ? '' : activeFilter + ' ';
+      const isThisMonth = today.getFullYear() === year && today.getMonth() === month;
+      const monthName = isThisMonth ? '이번 달' : `${year === today.getFullYear() ? '' : year + '년 '}${month + 1}월`;
+      group([[`${monthName} ${channel}일정`, inMonth.length]]);
+      group([[`앞으로 전체 ${channel}일정(오늘부터)`, upcoming.length],
+        ...(channel ? [] : Object.entries(channelColors).map(([ch, color]) => [ch, upcoming.filter(e => shownChannel(e.channel) === ch).length, color]))]);
     }
 
     /* ────────────────────────────────────────────
@@ -1487,6 +1597,75 @@
     }
 
     let calendarView = calendarInitialView();
+    let selectedDate = null; // 좁은 화면의 월간 격자에서 고른 날짜
+
+    function makeListRow(ev) {
+      const row = document.createElement('button');
+      row.type = 'button'; row.className = 'line cal-list-row';
+      const date = document.createElement('span'); date.textContent = ev.date.slice(5).replace('-', '.');
+      const channel = document.createElement('span'); channel.className = 'tag'; channel.textContent = shownChannel(ev.channel);
+      channel.style.background = `color-mix(in srgb, ${channelColors[shownChannel(ev.channel)] || '#888'} 14%, white)`;
+      const title = document.createElement('span'); title.textContent = ev.title;
+      row.append(date, channel, title);
+      row.addEventListener('click', () => {
+        openEditModal(ev);
+      });
+      return row;
+    }
+
+    const eventsOn = date => allEvents.filter(ev => ev.date === date && (activeFilter === 'all' || shownChannel(ev.channel) === activeFilter));
+    const dayName = date => new Date(date + 'T00:00:00').toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'short' });
+
+    // 좁은 화면의 격자는 칸이 작아 제목을 보여줄 수 없다. 날짜를 누르면 격자 아래에 그날 일정을 펼친다
+    function renderDay() {
+      const panel = document.getElementById('cal-day'), compact = calendarIsCompact();
+      panel.hidden = calendarView === 'list' || !compact || !eventsLoaded;
+      panel.replaceChildren();
+      const cells = [...document.querySelectorAll('.cal-cell')];
+      if (!cells.some(cell => cell.dataset.date === selectedDate)) selectedDate = null;
+      cells.forEach(cell => {
+        const date = cell.dataset.date, on = compact && date === selectedDate;
+        cell.classList.toggle('selected', on);
+        if (!compact) { ['role', 'tabindex', 'aria-label', 'aria-pressed'].forEach(name => cell.removeAttribute(name)); return; }
+        cell.setAttribute('role', 'button');
+        cell.tabIndex = 0;
+        cell.setAttribute('aria-label', `${dayName(date)}, 일정 ${eventsOn(date).length}건`);
+        cell.setAttribute('aria-pressed', String(on));
+      });
+      if (panel.hidden) return;
+      if (!selectedDate) {
+        const hint = document.createElement('p'); hint.className = 'muted'; hint.textContent = '날짜를 누르면 그날 일정이 여기에 나옵니다.';
+        panel.append(hint);
+        return;
+      }
+      const date = selectedDate, events = eventsOn(date);
+      const head = document.createElement('div'); head.className = 'between';
+      const title = document.createElement('h3'); title.textContent = dayName(date);
+      const add = document.createElement('button'); add.type = 'button'; add.textContent = '＋ 이 날짜에 추가';
+      add.addEventListener('click', () => openAddModal(date));
+      head.append(title, add);
+      const list = document.createElement('div'); list.className = 'panel';
+      if (events.length) list.append(...events.map(makeListRow));
+      else list.innerHTML = '<p class="empty">등록된 일정이 없습니다.</p>';
+      panel.append(head, list);
+    }
+
+    // 좁은 화면에서는 칸 안의 무엇을 눌러도 그 날짜를 고른다. 칸이나 카드의 원래 동작보다 먼저 받는다
+    function selectDay(event) {
+      const cell = calendarIsCompact() && event.target.closest('.cal-cell');
+      if (!cell) return;
+      event.stopPropagation();
+      selectedDate = cell.dataset.date;
+      renderDay();
+      document.getElementById('cal-day').scrollIntoView({ block: 'nearest' });
+    }
+    document.getElementById('cal-grid').addEventListener('click', selectDay, true);
+    document.getElementById('cal-grid').addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ' || !event.target.matches('.cal-cell')) return;
+      event.preventDefault();
+      selectDay(event);
+    });
+
     function renderCalendarExtras() {
       const isList = calendarView === 'list';
       document.querySelector('.cal-wrap').classList.toggle('agenda', isList);
@@ -1498,34 +1677,26 @@
       list.hidden = !isList;
       list.replaceChildren();
       const prefix = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-`;
-      const events = allEvents.filter(ev => ev.date?.startsWith(prefix) && (activeFilter === 'all' || ev.channel === activeFilter))
+      const events = allEvents.filter(ev => ev.date?.startsWith(prefix) && (activeFilter === 'all' || shownChannel(ev.channel) === activeFilter))
         .sort((a, b) => a.date.localeCompare(b.date));
       if (!events.length) { list.innerHTML = '<p class="empty">등록된 일정이 없습니다.</p>'; }
-      for (const ev of events) {
-        const row = document.createElement('button');
-        row.type = 'button'; row.className = 'line cal-list-row';
-        const date = document.createElement('span'); date.textContent = ev.date.slice(5).replace('-', '.');
-        const channel = document.createElement('span'); channel.className = 'tag'; channel.textContent = ev.channel;
-        channel.style.background = `color-mix(in srgb, ${channelColors[ev.channel] || '#888'} 14%, white)`;
-        const title = document.createElement('span'); title.textContent = ev.title;
-        row.append(date, channel, title);
-        row.addEventListener('click', () => {
-          openEditModal(ev);
-        });
-        list.append(row);
-      }
+      list.append(...events.map(makeListRow));
+      const compact = calendarIsCompact();
       document.querySelectorAll('.cal-cell').forEach(cell => {
         cell.querySelectorAll('.more-events').forEach(button => button.remove());
         const cards = [...cell.querySelectorAll('.event-card')];
         cards.forEach(card => card.hidden = false);
         if (cards.length < 3) return;
         cards.slice(2).forEach(card => card.hidden = true);
-        const more = document.createElement('button');
-        more.type = 'button'; more.className = 'more-events';
+        const more = document.createElement(compact ? 'span' : 'button');
+        more.className = 'more-events';
+        if (compact) { more.textContent = `+${cards.length - 2}`; cell.append(more); return; }
+        more.type = 'button';
         more.textContent = `+${cards.length - 2} 더보기`;
         more.addEventListener('click', () => { cards.forEach(card => card.hidden = false); more.remove(); });
         cell.append(more);
       });
+      renderDay();
     }
     document.getElementById('cal-view-switch').addEventListener('click', event => {
       const button = event.target.closest('button[data-view]');
@@ -1556,42 +1727,21 @@
     });
 
     /* ────────────────────────────────────────────
-       새로고침
-    ──────────────────────────────────────────── */
-    document.getElementById('btn-refresh').addEventListener('click', async () => {
-      const btn = document.getElementById('btn-refresh');
-      btn.textContent = '…';
-      btn.disabled = true;
-      try {
-        allEvents = await loadEvents();
-        buildChannelColors(allEvents);
-        renderFilters();
-        renderAll();
-        eventsLoaded = true;
-        fulfillPendingIntent();
-      } catch (e) {
-        alert('데이터 로드 실패: ' + e.message);
-      } finally {
-        btn.textContent = '↻';
-        btn.disabled = false;
-      }
-    });
-
-    /* ────────────────────────────────────────────
        일정 추가 모달
     ──────────────────────────────────────────── */
     function getChannelOptions() {
       // PRESET_COLORS 키 + 현재 시트에 있는 채널의 합집합 (색상 매핑 키와 100% 동일)
-      const fromData = allEvents.map(e => e.channel).filter(Boolean);
+      const fromData = allEvents.map(e => shownChannel(e.channel)).filter(Boolean);
       return [...new Set([...Object.keys(PRESET_COLORS), ...fromData])];
     }
 
-    function populateChannelSelect() {
+    // current: 편집 중인 일정의 원래 채널. 보도자료 일정은 '기타'로 보이되 값은 유지해, 채널을 바꾸지 않으면 시트도 그대로다
+    function populateChannelSelect(current = '') {
       const sel = document.getElementById('f-channel');
       sel.innerHTML = '';
       getChannelOptions().forEach(ch => {
         const opt = document.createElement('option');
-        opt.value = ch;
+        opt.value = ch === shownChannel(current) ? current : ch;
         opt.textContent = ch;
         sel.appendChild(opt);
       });
@@ -1601,15 +1751,36 @@
       document.getElementById('add-modal-error').textContent = msg || '';
     }
 
+    let writingSeq = 0; // 시트에 쓰는 중인 창의 번호
     let modalSeq = 0; // 권한을 기다리는 사이 창이 닫히거나 다른 일정으로 바뀌었는지 구분한다
     function showUrlLink(url = '') {
-      const link = document.getElementById('f-url-open'), ok = /^https?:\/\//i.test(url);
+      const link = document.getElementById('f-url-open'), ok = isWebUrl(url);
       link.hidden = !ok;
       if (ok) link.href = url; else link.removeAttribute('href');
     }
 
+    const formValues = () => ['f-date', 'f-title', 'f-channel', 'f-note', 'f-url'].map(id => document.getElementById(id).value).join('\n');
+    let openedForm = ''; // 편집 창을 열었을 때의 입력값. 저장하지 않은 수정이 있는지 비교한다
+
+    // 메뉴를 옮기거나 로그아웃할 때 셸이 묻는다. 이미 저장을 누른 내용은 셸에서 이어지므로 묻지 않는다
+    function dirty() { return !document.getElementById('add-modal').hidden && writingSeq !== modalSeq && formValues() !== openedForm; }
+
+    // 저장된 일정을 콘텐츠 데스크의 새 작업으로 복사한다. 이 탭의 sessionStorage로 한 번만 넘긴다(ideas.html sendToDesk와 같은 방식)
+    function sendToDesk() {
+      const ev = editingOriginal;
+      if (!ev) return;
+      if (queuedWrites || permissionWait?.seq === modalSeq) { setAddError('저장이나 삭제가 진행 중이에요. 끝난 뒤 다시 눌러 주세요.'); return; }
+      if (formValues() !== openedForm && !confirm('저장하지 않은 수정이 있습니다. 이동하면 수정한 내용은 사라지고, 마지막으로 저장된 일정이 데스크로 복사됩니다. 이동할까요?')) return;
+      try { sessionStorage.setItem('athome.desk-handoff', JSON.stringify({ uid: window.__athomeUser__.uid, title: ev.title || '', notes: ev.note || '', due: ev.date || '', type: shownChannel(ev.channel) })); }
+      catch (err) { console.error('[calendar] 데스크로 넘기지 못함', err); setAddError('데스크로 넘기지 못했어요. 내용을 복사해 옮겨 주세요.'); return; }
+      closeAddModal(); // 위에서 이미 물었으므로 셸이 다시 묻지 않게 한다
+      parent.location.hash = '/content-desk?note=1';
+    }
+    document.getElementById('btn-to-desk').addEventListener('click', sendToDesk);
+
     function openAddModal(prefillDate = '') {
       modalSeq += 1;
+      document.getElementById('to-desk').hidden = true;
       showUrlLink();
       editingRowIndex = null;
       editingOriginal = null;
@@ -1625,6 +1796,7 @@
       document.getElementById('btn-add-save').disabled = false;
       document.getElementById('btn-add-save').textContent = '저장';
       document.getElementById('add-modal').hidden = false;
+      openedForm = formValues();
       document.getElementById('f-title').focus();
     }
 
@@ -1633,12 +1805,14 @@
       showUrlLink(ev.url);
       editingRowIndex = ev._rowIndex;
       editingOriginal = { ...ev };
-      populateChannelSelect();
+      populateChannelSelect(ev.channel);
       document.getElementById('f-date').value    = ev.date    || '';
       document.getElementById('f-title').value   = ev.title   || '';
       document.getElementById('f-channel').value = ev.channel || '';
       document.getElementById('f-note').value    = ev.note    || '';
       document.getElementById('f-url').value     = ev.url     || '';
+      openedForm = formValues();
+      document.getElementById('to-desk').hidden = mirrorHost() === athomeSheet; // 통합 앱 안에서만 데스크로 갈 수 있다
       setAddError('');
       document.getElementById('add-modal-title').textContent = '일정 편집';
       document.getElementById('btn-add-delete').hidden = false;
@@ -1688,7 +1862,7 @@
       if (!hasEditPermission()) btn.textContent = 'Google 확인 중…';
       try {
         const pending = ensureEditPermission();
-        if (permissionWait && !permissionWait.btn) permissionWait.btn = btn;
+        if (permissionWait && !permissionWait.btn) { permissionWait.btn = btn; permissionWait.seq = seq; }
         await pending;
       } catch (err) {
         if (seq === modalSeq && ask === btn._ask && !(err.quiet && permissionWait?.btn === btn)) btn.textContent = label;
@@ -1715,6 +1889,7 @@
 
       // 1) 시트에 행 추가/수정
       let newRowIndex = null;
+      writingSeq = modalSeq;
       try {
         if (isEdit) {
           await guardedSheetWrite(original, () => updateEventRow(rowIndex, form));
@@ -1727,6 +1902,7 @@
           showToast(`"${form.title}" 일정을 저장하지 못했어요. 다시 확인해 주세요.`, true);
           return;
         }
+        writingSeq = 0;
         saveBtn.disabled = false;
         saveBtn.textContent = '저장';
         if (err.conflict) {
@@ -1776,6 +1952,7 @@
       delBtn.disabled = true;
       delBtn.textContent = '삭제 중…';
 
+      writingSeq = modalSeq;
       try {
         await guardedSheetWrite(original, () => deleteEventRow(rowIndex));
       } catch (err) {
@@ -1784,6 +1961,7 @@
           showToast(`"${titleVal}" 일정을 삭제하지 못했어요. 다시 확인해 주세요.`, true);
           return;
         }
+        writingSeq = 0;
         delBtn.disabled = false;
         delBtn.textContent = '삭제';
         if (err.conflict) {
@@ -1836,11 +2014,12 @@
 
       try {
         allEvents = await loadEvents();
+        eventsLoaded = true;
         buildChannelColors(allEvents);
         renderFilters();
         renderAll();
-        eventsLoaded = true;
         fulfillPendingIntent();
+        matchOnOpen();
       } catch (e) {
         document.getElementById('cal-grid').innerHTML =
           `<div class="status-msg" style="grid-column:1/-1">

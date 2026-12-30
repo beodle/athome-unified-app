@@ -1,7 +1,7 @@
-.range,.seg-group,.channel-card-head,.channel-hero-top,.channel-sub-row,.channel-sub-right,.channel-goal-top,.status-bar,.sb-left,.sb-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.range,.seg-group,.channel-card-head,.channel-hero-top,.channel-sub-row,.channel-sub-right,.status-bar,.sb-left,.sb-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .range{position:relative}.range-nav{padding:6px;width:36px}.range-menu{display:none;background:white;border:1px solid var(--line);padding:12px;box-shadow:0 8px 30px #2221;position:absolute;top:100%;right:0;border-radius:12px;z-index:3;width:min(330px,100%)}.range-menu.open{display:block}.range-menu button{width:100%;border:none}.range-custom{padding-top:10px;border-top:1px solid var(--line)}.range-custom .row{margin:8px 0}.range-custom input{flex:1;padding:6px}
-.status-bar{border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin:20px 0 0;justify-content:space-between;background:#fafaf8;font-weight:600}.sb-dot{width:8px;height:8px;background:var(--blog);border-radius:50%}#openPosBreakdown,.channel-sub-note,.channel-hero-sub,.channel-goal,.channel-card-sub{font-size:13px;color:var(--muted)}
-.channel-card{border:1px solid var(--line);border-radius:15px;padding:20px;min-width:0;container-type:inline-size}.channel-card-name{font-weight:700;font-size:18px}.channel-card-sub{margin-left:auto}.channel-hero{padding:21px 0 16px}.channel-hero-top,.channel-sub-row,.channel-goal-top{justify-content:space-between}.channel-hero-val{color:var(--ink)!important;font-size:35px;font-weight:740;letter-spacing:-.045em}.channel-sub-row{padding:12px 0;border-top:1px solid var(--line);font-size:14px}.channel-sub-right{margin-left:auto;justify-content:end}.channel-sub-val{font-weight:660}.channel-goal{margin:9px 0}.channel-goal-bar{height:6px;background:#eee;margin-top:7px;border-radius:6px;overflow:hidden}.channel-goal-fill{height:100%}.channel-card-dot{width:10px;height:10px;border-radius:4px}.bars{height:42px;display:flex;gap:5px;align-items:flex-end;margin:15px 0 0}.bars span{flex:1;background:color-mix(in srgb,var(--bar) 40%,white);border-radius:4px 4px 0 0}.bars span:last-child,.bars span:hover{background:var(--bar)}
+.status-bar{border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin:20px 0 0;justify-content:space-between;background:#fafaf8;font-weight:600}.sb-dot{width:8px;height:8px;background:var(--blog);border-radius:50%}#openPosBreakdown,.channel-sub-note,.channel-hero-sub,.channel-card-sub{font-size:13px;color:var(--muted)}
+.channel-card{border:1px solid var(--line);border-radius:15px;padding:20px;min-width:0;container-type:inline-size}.channel-card-name{font-weight:700;font-size:18px}.channel-card-sub{margin-left:auto}.channel-hero{padding:21px 0 16px}.channel-hero-top,.channel-sub-row{justify-content:space-between}.channel-hero-val{color:var(--ink)!important;font-size:35px;font-weight:740;letter-spacing:-.045em}.channel-sub-row{padding:12px 0;border-top:1px solid var(--line);font-size:14px}.channel-sub-right{margin-left:auto;justify-content:end}.channel-sub-val{font-weight:660}.channel-card-dot{width:10px;height:10px;border-radius:4px}
 .single{grid-template-columns:1fr}.single .channel-body{display:grid;grid-template-columns:1fr 1fr;gap:35px;margin-top:18px}.line{grid-template-columns:1fr 15% 12% 12% 12%;text-align:right;font-size:14px}.line>:first-child{text-align:left}.line b{font-weight:570}
 @container(max-width:285px){.channel-sub-note{font-size:12px}.channel-sub-right{gap:3px}.cmp{padding:3px 5px}.channel-sub-row{font-size:13px}}
 @media(max-width:960px){.channel-card{padding:14px}.channel-card-name{font-size:16px}}
@@ -18,9 +18,9 @@
 .sec{margin-top:14px!important}.channel-cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--gap)}.channel-cards.single{grid-template-columns:1fr}
 .channel-card{box-shadow:none}.channel-card-head{margin:0}.channel-card-name{font-size:18px}.channel-card-sub{font-size:13px}
 .channel-hero{border:0;margin:0}.channel-hero-label,.channel-sub-label{font-size:14px;font-weight:550;color:var(--ink)}.channel-hero-val{font-size:35px;font-weight:740}
-.channel-sub-list{gap:0}.channel-sub-row,.channel-sub-right,.channel-goal-top{align-items:center}.channel-sub-row{min-height:50px;padding:10px 0}.channel-sub-row.pending{opacity:1}
-.channel-hero-sub,.channel-sub-note,.channel-goal-top{font-size:13px;font-weight:450;color:var(--muted)}.channel-sub-val{font-size:14px;font-weight:660}.channel-sub-row.pending .channel-sub-val,.channel-sub-val.none{color:var(--muted);font-weight:550}
-.channel-sub-row .cmp{font-size:13px}.channel-goal{margin:4px 0 12px}
+.channel-sub-list{gap:0}.channel-sub-row,.channel-sub-right{align-items:center}.channel-sub-row{min-height:50px;padding:10px 0}.channel-sub-row.pending{opacity:1}
+.channel-hero-sub,.channel-sub-note{font-size:13px;font-weight:450;color:var(--muted)}.channel-sub-val{font-size:14px;font-weight:660}.channel-sub-row.pending .channel-sub-val,.channel-sub-val.none{color:var(--muted);font-weight:550}
+.channel-sub-row .cmp{font-size:13px}
 .posts-table{margin-top:12px}.posts-table .line{grid-template-columns:minmax(0,1fr) 15% 12% 12% 12%}.posts-table .line b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:960px){.channel-card-name{font-size:16px}}
 @media(max-width:700px){.wrap{padding:20px var(--pad) 50px}.channel-cards,.channel-cards.single{grid-template-columns:1fr}.channel-card-name{font-size:18px}
@@ -29,3 +29,9 @@
 #posts .line{border-top:1px solid var(--line)}
 
 .needs-range[hidden],.range-empty[hidden],#emptyLast[hidden]{display:none!important}.range-empty{margin-top:24px;padding:36px 28px}.range-empty h2{margin:0 0 8px;font-size:20px}.range-empty .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+
+/* 주별 막대: 버튼은 칸 전체라 낮은 막대도 누르기 쉽다. 날짜는 막대 아래에 겹쳐 놓는다. */
+.bars{height:46px;display:flex;margin:15px 0 24px}.bars button{position:relative;flex:1;height:100%;min-width:0;min-height:0;padding:0 2.5px;border:0;border-radius:4px;background:none;align-items:flex-end}.bars.dense button{padding:0 1px}
+.bars i{flex:1;background:color-mix(in srgb,var(--bar) 40%,white);border-radius:4px 4px 0 0}.bars.dense i{border-radius:2px 2px 0 0}.bars [aria-pressed=true] i,.bars button:hover i{background:var(--bar)}
+.bars small{position:absolute;top:calc(100% + 3px);left:50%;transform:translateX(-50%);font-size:12px;line-height:1.4;white-space:nowrap}.bars button:nth-child(n+6):last-child small{left:auto;right:0;transform:none}
+.bar-value{font-size:13px;color:var(--ink)}.compare-note{white-space:pre-line;margin-top:4px}
