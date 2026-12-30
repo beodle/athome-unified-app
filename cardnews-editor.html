@@ -174,7 +174,10 @@ u { text-decoration: none; border-bottom: 3px solid currentColor; padding-bottom
         <span class="ed-group-label">프로젝트</span>
         <div class="ed-row">
           <label class="ed-btn ed-btn-file">불러오기<input type="file" id="loadJson" accept=".json"></label>
+          <button class="ed-btn" id="newDraft" type="button">새로 만들기</button>
+          <button class="ed-btn" id="openPrevious" type="button" hidden>이전 작업 열기</button>
         </div>
+        <p class="ed-draft" id="draftStatus" role="status"></p>
       </div>
       <div class="ed-group">
         <span class="ed-group-label">결과물 저장</span>
@@ -407,6 +410,7 @@ function applyCoverFit(root) {
 }
 
 function renderPreview() {
+  queueDraft(); // 모든 편집이 미리보기를 다시 그리므로 여기서 저장을 예약한다
   syncMetaTitleFromCover();
   const total = state.cards.length;
   const html = state.cards.map((c, i) => {
@@ -604,6 +608,123 @@ function renderEditor() {
 
 function renderAll() { renderEditor(); renderPreview(); }
 
+// ---------- 자동 저장 ----------
+/* 작업을 이 브라우저의 IndexedDB에 계정별로 보관한다(사진이 커서 localStorage에는 안 들어간다).
+   current는 지금 작업, previous는 새로 만들기, 불러오기, 링크 열기로 밀려난 작업들이다(최대 10개).
+   메뉴를 옮기면 이 화면이 바로 사라지므로 저장소 연결은 셸(부모 창) 쪽에서 연다. */
+let draftDB = null, draftUid = '', previousDrafts = [], previousChanged = false, savedJson = '', draftFailed = false, draftTimer = null;
+const hasWork = s => !!s?.cards?.length;
+// 링크나 파일의 카드 형식을 맞춘다. 제목이 한 줄 문자열이면 편집기가 멈추기 때문이다
+function toWork(data) {
+  if (!data || !Array.isArray(data.cards || [])) throw new Error('카드뉴스 형식이 아닙니다');
+  const cards = (data.cards || []).filter(c => c && typeof c === 'object');
+  cards.forEach(c => { if (c.title_lines != null && !Array.isArray(c.title_lines)) c.title_lines = String(c.title_lines).split('\n').filter(Boolean); });
+  return { meta: data.meta || {}, cards };
+}
+function hostWindow() { try { return window.parent.location.origin === location.origin ? window.parent : window; } catch { return window; } }
+function draftStatus(text, bad = false) { const el = $('#draftStatus'); el.textContent = text; el.classList.toggle('bad', bad); }
+function openDraftDB(uid) {
+  return new Promise((yes, no) => {
+    const q = hostWindow().indexedDB.open('athome.cardnews.v1.' + uid, 1);
+    q.onupgradeneeded = () => q.result.createObjectStore('drafts');
+    q.onsuccess = () => yes(q.result);
+    q.onerror = () => no(q.error);
+  });
+}
+function readDraft(db, key) {
+  return new Promise((yes, no) => { const q = db.transaction('drafts').objectStore('drafts').get(key); q.onsuccess = () => yes(q.result || null); q.onerror = () => no(q.error); });
+}
+function writeDraft() {
+  clearTimeout(draftTimer); draftTimer = null;
+  if (!draftDB) return;
+  const json = JSON.stringify(state);
+  if (json === savedJson && !draftFailed && !previousChanged) return;
+  const failed = () => {
+    draftFailed = true; savedJson = ''; previousChanged = true;
+    draftStatus('자동 저장하지 못했습니다. JSON으로 내려받아 주세요.', true);
+  };
+  try {
+    const tx = draftDB.transaction('drafts', 'readwrite'), store = tx.objectStore('drafts');
+    store.put(json, 'current');
+    if (previousChanged) { store.put(previousDrafts, 'previous'); previousChanged = false; }
+    savedJson = json;
+    tx.oncomplete = () => { draftFailed = false; draftStatus(hasWork(state) ? '이 브라우저에 자동 저장됨' : ''); };
+    tx.onerror = tx.onabort = failed;
+  } catch (err) { console.error('[cardnews] draft save failed', err); failed(); }
+}
+function queueDraft() { if (draftDB) { clearTimeout(draftTimer); draftTimer = setTimeout(writeDraft, 300); } }
+function setPrevious(list) {
+  previousDrafts = list.slice(0, 10); previousChanged = true;
+  const btn = $('#openPrevious'); btn.hidden = !previousDrafts.length;
+  btn.textContent = previousDrafts.length > 1 ? `이전 작업 열기 (${previousDrafts.length})` : '이전 작업 열기';
+}
+const keepPrevious = json => setPrevious([json, ...previousDrafts.filter(x => x !== json)]);
+// 다른 작업으로 바꾸고 바로 저장한다. 그릴 수 없는 작업이면 원래 작업으로 되돌린다
+function replaceWork(next, keep = keepPrevious) {
+  const before = state, json = JSON.stringify(state);
+  flushFieldUndo();
+  try { state = next; renderAll(); } catch (err) { state = before; renderAll(); throw err; }
+  undoStack.push(json); if (undoStack.length > MAX_UNDO) undoStack.shift(); redoStack = [];
+  if (hasWork(before) && json !== JSON.stringify(next)) keep(json); // 빈 작업은 보관하지 않는다
+  writeDraft();
+}
+// 셸이 화면을 바꾸기 전에 부른다. 저장에 실패한 작업이 있을 때만 이동을 묻는다
+function dirty() { if (draftTimer) writeDraft(); return hasWork(state) && (draftFailed || !draftDB); }
+
+async function startDraft(uid) {
+  if (!uid || draftUid === uid) return;
+  if (draftUid) { location.reload(); return; } // 같은 화면에서 계정이 바뀌면 앞 계정의 작업을 남기지 않는다
+  draftUid = uid;
+  try {
+    // 읽기가 끝나기 전에 화면을 떠나면 빈 작업이 저장본을 덮지 않도록, 복원한 뒤에야 draftDB를 켠다
+    const db = await openDraftDB(uid);
+    const [current, previous] = await Promise.all([readDraft(db, 'current'), readDraft(db, 'previous')]);
+    const saved = current ? JSON.parse(current) : null;
+    setPrevious(Array.isArray(previous) ? previous : []);
+    previousChanged = false;
+    if (hasWork(state)) { // 링크로 연 작업이 있다. 저장돼 있던 작업은 이전 작업으로 남긴다
+      if (hasWork(saved) && current !== JSON.stringify(state)) keepPrevious(current);
+      draftDB = db; writeDraft();
+    } else if (hasWork(saved)) {
+      try {
+        state = toWork(saved); renderAll();
+        savedJson = current; draftDB = db;
+        draftStatus('마지막 작업을 이어서 엽니다');
+      } catch (err) { // 저장본을 그릴 수 없으면 이전 작업에 남기고 빈 화면으로 시작한다
+        console.error('[cardnews] draft restore failed', err);
+        state = { meta: {}, cards: [] }; renderAll();
+        keepPrevious(current); draftDB = db; writeDraft();
+        showToast('마지막 작업을 열지 못해 새 작업으로 시작합니다');
+      }
+    } else draftDB = db;
+    // 링크 내용은 저장됐으므로 주소에서 뺀다. 남겨 두면 새로고침할 때 고친 내용을 링크 원본이 덮는다
+    if (location.hash.startsWith('#data=') && !draftFailed) history.replaceState(null, '', location.pathname + location.search);
+  } catch (err) {
+    console.error('[cardnews] draft open failed', err);
+    draftDB = null; draftFailed = true;
+    draftStatus('이 브라우저에서는 자동 저장할 수 없습니다. JSON으로 내려받아 주세요.', true);
+  }
+}
+$('#newDraft').addEventListener('click', () => {
+  if (!hasWork(state)) { showToast('이미 빈 작업입니다'); return; }
+  replaceWork({ meta: { title: '', category: 'Now', brand_footer: 'ATHOME', source_url: '', cta_url: '' }, cards: [] });
+  showToast('새 작업을 시작합니다. 앞 작업은 이전 작업 열기에 있습니다');
+});
+// 가장 최근 것을 열고 지금 작업은 맨 뒤로 보낸다. 계속 누르면 보관한 작업을 차례로 볼 수 있다
+$('#openPrevious').addEventListener('click', () => {
+  const [json, ...rest] = previousDrafts;
+  if (!json) return;
+  try {
+    const empty = !hasWork(state);
+    replaceWork(toWork(JSON.parse(json)), now => setPrevious([...rest, now]));
+    if (empty) { setPrevious(rest); writeDraft(); }
+  } catch (err) { console.error(err); setPrevious([...rest, json]); showToast('이 작업은 열 수 없습니다'); }
+});
+addEventListener('pagehide', () => { if (draftDB) writeDraft(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && draftTimer) writeDraft(); });
+addEventListener('beforeunload', e => { if (dirty()) { e.preventDefault(); e.returnValue = true; } });
+document.addEventListener('athome-auth-ready', e => startDraft(e.detail?.uid));
+
 // ---------- + 추가 드롭다운 ----------
 $('#addTrigger')?.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -644,11 +765,9 @@ $('#loadJson').addEventListener('change', (e) => {
   reader.onload = () => {
     try {
       const data = JSON.parse(reader.result);
-      pushUndo();
-      state = { meta: data.meta || {}, cards: data.cards || [] };
-      renderAll();
+      replaceWork(toWork(data));
       setStatus('불러옴: ' + file.name);
-    } catch (err) { alert('JSON 파싱 실패: ' + err.message); }
+    } catch (err) { alert('파일을 열지 못했습니다: ' + err.message); }
   };
   reader.readAsText(file);
 });
@@ -800,7 +919,7 @@ function autoLoad() {
       const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
       const json = new TextDecoder('utf-8').decode(bytes);
       const data = JSON.parse(json);
-      state = { meta: data.meta || {}, cards: data.cards || [] };
+      state = toWork(data);
       setStatus('JSON 자동 로드됨: ' + (state.meta.title || ''));
       return true;
     } catch (err) { console.warn('Hash 디코딩 실패:', err); }
@@ -809,6 +928,7 @@ function autoLoad() {
 }
 autoLoad();
 renderAll();
+startDraft(window.__athomeUser__?.uid);
 
 // ---------- 인라인 마크업 단축키 ----------
 function toggleWrap(el, marker) {

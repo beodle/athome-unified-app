@@ -12,7 +12,7 @@
   <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
   <link rel="dns-prefetch" href="https://sheets.googleapis.com">
   <!-- Google Identity Services 스크립트는 auth.js가 이미 로드하므로 여기서 중복으로
-       또 로드하지 않는다 (initGIS()의 폴링이 auth.js 쪽 로드 완료를 기다려준다). -->
+       또 로드하지 않는다 (저장을 누를 때 auth.js가 로드한 것을 쓴다). -->
   <script src="./auth.js"></script>
   <script>window.__athomeNeedsFirestore__ = true;</script>
   <meta charset="UTF-8">
@@ -163,7 +163,7 @@
       outline: 2px dashed var(--color-accent);
       outline-offset: -2px;
     }
-    /* 편집 모드: 빈 영역 클릭으로 일정 추가 가능 */
+    /* 빈 영역 클릭으로 일정 추가 가능 */
     .cal-cell--clickable { cursor: pointer; }
     .cal-cell--clickable:hover { background: #faf7f4; }
     .day-num {
@@ -200,7 +200,7 @@
       opacity: 0.4;
       transform: scale(0.96);
     }
-    /* 편집 모드 카드 우측 상단 수정 아이콘 */
+    /* 카드 우측 상단 수정 아이콘 */
     .card-edit-btn {
       position: absolute;
       top: 0;
@@ -413,26 +413,6 @@
     }
     .btn-add:hover { opacity: 0.88; }
 
-    /* ── 편집 로그인 버튼 ── */
-    .btn-login {
-      background: none;
-      border: 1px solid var(--color-gray-mid);
-      border-radius: 6px;
-      padding: 4px 12px;
-      font-size: var(--size-caption);
-      font-family: var(--font-body-ko);
-      cursor: pointer;
-      letter-spacing: 0.04em;
-      transition: background 0.15s, border-color 0.15s, color 0.15s;
-      color: var(--color-text-primary);
-    }
-    .btn-login:hover { border-color: var(--color-text-primary); }
-    .btn-login.authenticated {
-      background: #059669;
-      border-color: #059669;
-      color: #fff;
-    }
-    .btn-login:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 
     /* ── 일정 추가 모달 ── */
     .modal-overlay {
@@ -547,8 +527,7 @@
       onmouseout="this.style.color='var(--color-gray-mid)'"
     >시트 열기 ↗</a>
     <div class="header-actions">
-      <button class="btn-add" id="btn-add" hidden>＋ 일정 추가</button>
-      <button class="btn-login" id="btn-login">✎ 편집 로그인</button>
+      <button class="btn-add" id="btn-add">＋ 일정 추가</button>
       <button class="btn-refresh" id="btn-refresh" title="새로고침">↻</button>
     </div>
   </header>
@@ -577,7 +556,7 @@
         <input type="text" id="f-note" placeholder="(선택)" autocomplete="off">
       </div>
       <div class="modal-field">
-        <label for="f-url">URL</label>
+        <label for="f-url">URL <a id="f-url-open" target="_blank" rel="noopener noreferrer" hidden>열기 ↗</a></label>
         <input type="text" id="f-url" placeholder="(선택) 발행 후 링크" autocomplete="off">
       </div>
       <div class="modal-error" id="add-modal-error"></div>
@@ -593,7 +572,6 @@
     <div class="between heading cal-page-heading">
       <h1>콘텐츠 캘린더</h1>
       <div class="cal-page-actions">
-        <button class="btn-login" id="btn-page-login" type="button">✎ 편집 로그인</button>
         <button class="btn-add primary" id="btn-page-add" type="button">＋ 일정 추가</button>
         <button class="btn-refresh" id="btn-page-refresh" type="button" aria-label="새로고침">↻ 새로고침</button>
         <a class="btn" href="https://docs.google.com/spreadsheets/d/1bnLQypIuMb0gw0RxzwYVkqGBdN8KSA4_TXSuogaOWak/edit?gid=658998951#gid=658998951" target="_blank" rel="noopener noreferrer">시트 열기 ↗</a>
@@ -669,10 +647,8 @@
     const DEFAULT_COLUMNS = ['시기', '주요 주제', '채널', '비고', 'URL'];
 
     /* ── OAuth ── */
-    let tokenClient  = null;
-    let accessToken  = null;
+    let accessToken  = null; // hasEditPermission()이 저장된 권한을 확인할 때마다 갱신한다
     let sheetName    = '콘텐츠 캘린더';
-    let authInFlight = false; // 편집 로그인 팝업이 응답을 기다리는 중인지
 
     /* ── 드래그 상태 ── */
     let draggingRowIndex = null; // 드래그 중인 이벤트의 _rowIndex
@@ -686,7 +662,7 @@
     let eventsLoaded = false;
 
     function fulfillPendingIntent() {
-      if (!pendingIntent || !eventsLoaded || !accessToken) return;
+      if (!pendingIntent || !eventsLoaded) return;
       const intent = pendingIntent;
       pendingIntent = null;
       if (intent.type === 'add') openAddModal();
@@ -700,8 +676,7 @@
 
     function requestEditIntent(intent) {
       pendingIntent = intent;
-      if (accessToken) fulfillPendingIntent();
-      else showToast('일정을 편집하려면 편집 로그인해 주세요.');
+      fulfillPendingIntent();
     }
 
     /* ────────────────────────────────────────────
@@ -716,109 +691,83 @@
     }
 
     /* ────────────────────────────────────────────
-       Google Identity Services (OAuth)
-    ──────────────────────────────────────────── */
-    let gisInitAttempts = 0;
-    const GIS_INIT_MAX_ATTEMPTS = 10; // 300ms * 10 = 3초 정도 기다려보고 포기
-    function initGIS() {
-      if (typeof google === 'undefined' || !google.accounts) {
-        gisInitAttempts += 1;
-        if (gisInitAttempts >= GIS_INIT_MAX_ATTEMPTS) {
-          showToast('편집 로그인을 불러오지 못했어요 — 네트워크나 차단 프로그램을 확인해주세요', true);
-          return;
-        }
-        setTimeout(initGIS, 300);
-        return;
-      }
-      if (GOOGLE_CLIENT_ID === 'YOUR_GOOGLE_CLIENT_ID') return; // 미설정
-
-      tokenClient = google.accounts.oauth2.initTokenClient({
-        client_id: GOOGLE_CLIENT_ID,
-        scope: 'https://www.googleapis.com/auth/spreadsheets',
-        callback: async (response) => {
-          authInFlight = false;
-          const silent = silentRefresh;
-          silentRefresh = false;
-          if (response.error) {
-            if (!silent) showToast('로그인 실패: ' + response.error, true);
-            return;
-          }
-          saveEditSession(response.access_token, response.expires_in);
-          await activateEditMode(!silent);
-        },
-        error_callback: () => {
-          authInFlight = false;
-          silentRefresh = false;
-        }
-      });
-      restoreEditSession();
-    }
-
-    /* ────────────────────────────────────────────
-       편집 세션 유지 — 토큰(1시간)을 localStorage에 만료시각과 함께 저장해
-       새로고침/탭 이동/브라우저 재시작에도 복원하고, 만료 직전·복귀 시 팝업 없이 조용히 재발급
+       시트 편집 권한 (Google OAuth)
+       앱 로그인은 신원 확인이고 시트 쓰기 권한은 따로 받아야 한다. 별도 로그인 단계를 두지 않고,
+       저장이나 삭제를 누르는 순간 권한이 없거나 만료됐을 때만 Google에 요청한다.
+       Google 창은 사용자의 클릭에서만 열리므로 자동 갱신은 하지 않는다.
+       권한은 받은 앱 계정(uid)에만 쓰고, 셸에서 로그아웃하면 지운다(ui/shell.js).
     ──────────────────────────────────────────── */
     const EDIT_SESSION_KEY = 'athome-cal-edit-session';
-    let silentRefresh = false;
-    let refreshTimer = null;
+    let memorySession = null;   // 브라우저 저장소를 쓸 수 없을 때만 사용
+    let permissionWait = null;  // Google 창의 응답을 기다리는 요청
+    let chooseAccount = false;  // 권한이 없는 계정이었으면 다음에는 계정을 고르게 한다
+    let sheetNameReady = false;
 
-    function saveEditSession(token, expiresIn) {
-      const exp = Date.now() + (Number(expiresIn) || 3600) * 1000;
-      try { localStorage.setItem(EDIT_SESSION_KEY, JSON.stringify({ token, exp })); } catch (e) {}
-    }
-    function clearEditSession() {
-      clearTimeout(refreshTimer);
-      try { localStorage.removeItem(EDIT_SESSION_KEY); } catch (e) {}
-    }
     function readEditSession() {
+      if (memorySession) return memorySession;
       try { return JSON.parse(localStorage.getItem(EDIT_SESSION_KEY) || 'null'); } catch (e) { return null; }
     }
-
-    async function activateEditMode(announce) {
-      accessToken = readEditSession()?.token || accessToken;
-      const btn = document.getElementById('btn-login');
-      btn.textContent = '✓ 편집 활성';
-      btn.classList.add('authenticated');
-      const pageBtn = document.getElementById('btn-page-login');
-      pageBtn.textContent = '✓ 편집 활성';
-      pageBtn.classList.add('authenticated');
-      await fetchSheetName();
-      document.getElementById('btn-add').hidden = false; // 편집 모드에서만 노출
-      if (announce) showToast('편집 모드 활성화. 카드를 드래그하거나 + 일정 추가를 눌러보세요.');
-      if (eventsLoaded) renderAll(); // 데이터 로드 이후 draggable 카드로 다시 렌더
-      fulfillPendingIntent();
-      scheduleSilentRefresh();
+    function saveEditSession(session) {
+      try { localStorage.setItem(EDIT_SESSION_KEY, JSON.stringify(session)); memorySession = null; } catch (e) { memorySession = session; }
+    }
+    function clearEditSession() {
+      accessToken = null;
+      memorySession = null;
+      try { localStorage.removeItem(EDIT_SESSION_KEY); } catch (e) {}
+    }
+    function hasEditPermission() {
+      const s = readEditSession(), uid = window.__athomeUser__?.uid;
+      accessToken = s && uid && s.uid === uid && s.exp - Date.now() > 60 * 1000 ? s.token : null;
+      return !!accessToken;
     }
 
-    function trySilentRefresh() {
-      if (!tokenClient || authInFlight) return;
-      silentRefresh = true;
-      authInFlight = true;
-      tokenClient.requestAccessToken({ prompt: '' });
+    // 클릭 처리 안에서 바로 불러야 한다. 앞에 await가 있으면 브라우저가 Google 창을 막을 수 있다.
+    async function ensureEditPermission() {
+      if (!hasEditPermission()) await askEditPermission();
+      if (!sheetNameReady) await fetchSheetName();
     }
 
-    function scheduleSilentRefresh() {
-      clearTimeout(refreshTimer);
-      const s = readEditSession();
-      if (!s) return;
-      refreshTimer = setTimeout(trySilentRefresh, Math.max(5000, s.exp - Date.now() - 5 * 60 * 1000));
-    }
-
-    function restoreEditSession() {
-      const s = readEditSession();
-      if (!s) return;
-      if (s.exp - Date.now() > 60 * 1000) {
-        accessToken = s.token;
-        activateEditMode(false);
-      } else {
-        trySilentRefresh();
+    function askEditPermission() {
+      const fail = (message, quiet = false) => Object.assign(new Error(message), { quiet });
+      if (permissionWait && Date.now() - permissionWait.at < 1000) return Promise.reject(fail('', true)); // 두 번 누름
+      if (permissionWait) permissionWait.reject(fail('', true)); // 창을 놓친 경우 다시 누르면 새로 요청한다
+      const user = window.__athomeUser__;
+      if (!user) return Promise.reject(fail('앱 로그인이 풀렸어요. 다시 로그인해 주세요.'));
+      if (typeof google === 'undefined' || !google.accounts?.oauth2) {
+        return Promise.reject(fail('Google 연결을 불러오지 못했어요. 네트워크나 차단 프로그램을 확인하고 다시 눌러 주세요.'));
       }
+      return new Promise((resolve, reject) => {
+        const wait = permissionWait = { at: Date.now(), reject };
+        const done = fn => { if (permissionWait === wait) permissionWait = null; fn(); };
+        const options = {
+          client_id: GOOGLE_CLIENT_ID,
+          scope: 'https://www.googleapis.com/auth/spreadsheets',
+          prompt: chooseAccount ? 'select_account' : '',
+          callback: response => done(() => {
+            if (response.error || !response.access_token) { reject(fail('시트 편집 권한을 받지 못했어요. 다시 눌러 권한을 허용해 주세요.')); return; }
+            if (window.__athomeUser__?.uid !== user.uid) { reject(fail('로그인한 계정이 바뀌어 저장하지 않았어요.')); return; }
+            chooseAccount = false;
+            saveEditSession({ token: response.access_token, exp: Date.now() + (Number(response.expires_in) || 3600) * 1000, uid: user.uid });
+            hasEditPermission();
+            resolve();
+          }),
+          error_callback: error => done(() => reject(fail(error?.type === 'popup_failed_to_open'
+            ? '브라우저가 Google 창을 막았어요. 주소창에서 팝업을 허용하고 다시 눌러 주세요.'
+            : 'Google 창이 닫혀 저장하지 않았어요. 다시 눌러 주세요.'))),
+        };
+        if (!chooseAccount && user.email) options.login_hint = user.email;
+        google.accounts.oauth2.initTokenClient(options).requestAccessToken();
+      });
     }
 
-    document.addEventListener('visibilitychange', () => {
-      const s = readEditSession();
-      if (document.visibilityState === 'visible' && s && s.exp - Date.now() < 5 * 60 * 1000) trySilentRefresh();
-    });
+    const isPermissionError = err => err.status === 401 || err.status === 403;
+    // 서버가 권한을 거절했을 때. 저장된 권한을 버리고, 다음 클릭에서 새로 받게 한다.
+    function permissionMessage(err) {
+      clearEditSession();
+      if (err.status !== 403) return '시트 편집 권한이 만료됐어요. 한 번 더 누르면 다시 받아서 진행할게요.';
+      chooseAccount = true;
+      return '이 Google 계정에는 시트 편집 권한이 없어요. 시트 관리자에게 권한을 요청하거나, 한 번 더 눌러 다른 계정을 골라 주세요.';
+    }
 
     async function fetchSheetName() {
       try {
@@ -830,54 +779,14 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const sheet = json.sheets.find(s => String(s.properties.sheetId) === SHEET_GID);
         sheetName = sheet ? sheet.properties.title : (json.sheets[0]?.properties.title || sheetName);
+        sheetNameReady = true;
       } catch (e) {
         console.warn('시트명 조회 실패, 기본 시트명 사용:', sheetName, e);
       }
     }
 
-    document.getElementById('btn-login').addEventListener('click', () => {
-      if (GOOGLE_CLIENT_ID === 'YOUR_GOOGLE_CLIENT_ID') {
-        alert('GOOGLE_CLIENT_ID를 설정해주세요.\n\n설정 방법은 콘솔을 확인하거나 담당자에게 문의하세요.');
-        return;
-      }
-      if (accessToken) {
-        // 로그아웃
-        accessToken = null;
-        clearEditSession();
-        sheetName   = '콘텐츠 캘린더';
-        const btn = document.getElementById('btn-login');
-        btn.textContent = '✎ 편집 로그인';
-        btn.classList.remove('authenticated');
-        const pageBtn = document.getElementById('btn-page-login');
-        pageBtn.textContent = '✎ 편집 로그인';
-        pageBtn.classList.remove('authenticated');
-        document.getElementById('btn-add').hidden = true; // 편집 모드 해제 → 버튼 숨김
-        closeAddModal(); // 열려 있던 모달도 닫기
-        showToast('편집 모드 해제됨');
-        renderAll();
-        return;
-      }
-      if (tokenClient) {
-        authInFlight = true;
-        tokenClient.requestAccessToken();
-      } else {
-        showToast('편집 로그인을 준비하고 있어요. 잠시 후 다시 눌러 주세요.');
-      }
-    });
-    document.getElementById('btn-page-login').addEventListener('click', () => document.getElementById('btn-login').click());
     document.getElementById('btn-page-add').addEventListener('click', () => requestEditIntent({ type: 'add' }));
     document.getElementById('btn-page-refresh').addEventListener('click', () => document.getElementById('btn-refresh').click());
-
-    // 편집 로그인 팝업이 떠 있는 동안 이 iframe(캘린더 탭)을 벗어나면(다른 탭 클릭 등)
-    // 셸이 iframe을 통째로 새로 만들어버려 tokenClient의 콜백 클로저가 함께 사라진다 —
-    // 그러면 팝업에서 로그인을 완료해도 받을 대상이 없어 조용히 아무 일도 안 일어난다.
-    // 근본 해결(팝업 상태를 셸까지 끌어올리는 것)은 과해서, 최소한 콘솔에라도 남겨둔다.
-    // (iframe이 DOM에서 제거될 때는 visibilitychange가 아니라 pagehide가 실제로 발생한다.)
-    window.addEventListener('pagehide', () => {
-      if (authInFlight) {
-        console.warn('[calendar] 편집 로그인 진행 중 캘린더 탭을 벗어났어요 — 팝업 완료 결과를 못 받을 수 있어요. 캘린더로 돌아와 다시 시도해주세요.');
-      }
-    });
 
     /* ────────────────────────────────────────────
        Sheets API 쓰기
@@ -971,7 +880,37 @@
       );
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error?.message || `HTTP ${res.status}`);
+        throw Object.assign(new Error(err.error?.message || `HTTP ${res.status}`), { status: res.status });
+      }
+    }
+
+    // 드래그로 날짜 옮기기. 놓는 동작에서는 Google 창이 막힐 수 있어, 권한이 없으면 편집 창에서 저장으로 이어 간다.
+    async function moveEvent(rowIndex, dateStr, year = currentYear, month = currentMonth) {
+      const ev = allEvents.find(item => item._rowIndex === rowIndex);
+      if (!ev || ev.date === dateStr) return;
+      if (!hasEditPermission()) {
+        openEditModal(ev);
+        document.getElementById('f-date').value = dateStr;
+        showToast('새 날짜를 넣었어요. 저장을 누르면 옮겨집니다.');
+        return;
+      }
+      const oldDate = ev.date;
+      ev.date = dateStr;
+      currentYear = year;
+      currentMonth = month;
+      renderAll(); // 즉시 UI 반영 (낙관적 업데이트)
+      try {
+        showToast('저장 중…');
+        await ensureEditPermission();
+        await guardedSheetWrite({ ...ev, date: oldDate }, () => updateEventDate(ev, dateStr));
+        mirrorEventToFirestore(ev._rowIndex, ev);
+        showToast('✓ 저장 완료');
+      } catch (err) {
+        if (err.conflict) { showToast(err.moved ? '일정 위치가 바뀌어 옮기지 않았어요. 한 번 더 옮겨 주세요.' : '일정이 바뀌어 옮기지 않았어요. 최신 일정을 확인해 주세요.', true); return; }
+        ev.date = oldDate; // 롤백
+        renderAll();
+        if (isPermissionError(err)) { permissionMessage(err); showToast('시트 편집 권한이 없어 옮기지 않았어요. 다시 옮기면 권한을 받을게요.', true); return; }
+        showToast('저장 실패: ' + err.message, true);
       }
     }
 
@@ -1264,37 +1203,35 @@
         });
       }
 
-      // ── 드래그 가능 (편집 모드에서만) ──
-      if (accessToken) {
-        card.draggable = true;
-        card.classList.add('draggable');
+      // ── 드래그 가능 ──
+      card.draggable = true;
+      card.classList.add('draggable');
 
-        card.addEventListener('dragstart', e => {
-          draggingRowIndex = ev._rowIndex;
-          e.dataTransfer.setData('text/plain', String(ev._rowIndex));
-          e.dataTransfer.effectAllowed = 'move';
-          requestAnimationFrame(() => card.classList.add('dragging'));
-        });
+      card.addEventListener('dragstart', e => {
+        draggingRowIndex = ev._rowIndex;
+        e.dataTransfer.setData('text/plain', String(ev._rowIndex));
+        e.dataTransfer.effectAllowed = 'move';
+        requestAnimationFrame(() => card.classList.add('dragging'));
+      });
 
-        card.addEventListener('dragend', () => {
-          card.classList.remove('dragging');
-          draggingRowIndex = null;
-        });
+      card.addEventListener('dragend', () => {
+        card.classList.remove('dragging');
+        draggingRowIndex = null;
+      });
 
-        const editBtn = document.createElement('button');
-        editBtn.type = 'button';
-        editBtn.className = 'card-edit-btn';
-        editBtn.title = '수정';
-        editBtn.draggable = false;
-        editBtn.textContent = '✎';
-        editBtn.setAttribute('aria-label', ev.title + ' 수정');
-        editBtn.addEventListener('click', e => {
-          e.stopPropagation();
-          openEditModal(ev);
-        });
-        editBtn.addEventListener('dragstart', e => e.stopPropagation());
-        card.appendChild(editBtn);
-      }
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'card-edit-btn';
+      editBtn.title = '수정';
+      editBtn.draggable = false;
+      editBtn.textContent = '✎';
+      editBtn.setAttribute('aria-label', ev.title + ' 수정');
+      editBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        openEditModal(ev);
+      });
+      editBtn.addEventListener('dragstart', e => e.stopPropagation());
+      card.appendChild(editBtn);
 
       const badge = document.createElement('span');
       badge.className = 'channel-badge';
@@ -1338,45 +1275,23 @@
       const filtered = activeFilter === 'all' ? allEvents : allEvents.filter(e => e.channel === activeFilter);
       filtered.filter(e => e.date === dateStr).forEach(ev => cell.appendChild(makeCard(ev)));
 
-      // 드롭 타겟 (편집 모드)
-      if (accessToken) {
-        cell.addEventListener('dragover', e => {
-          if (draggingRowIndex == null) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'move';
-          cell.classList.add('drag-over');
-        });
-        cell.addEventListener('dragleave', e => {
-          if (cell.contains(e.relatedTarget)) return;
-          cell.classList.remove('drag-over');
-        });
-        cell.addEventListener('drop', async e => {
-          e.preventDefault();
-          cell.classList.remove('drag-over');
+      // 드롭 타겟
+      cell.addEventListener('dragover', e => {
+        if (draggingRowIndex == null) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        cell.classList.add('drag-over');
+      });
+      cell.addEventListener('dragleave', e => {
+        if (cell.contains(e.relatedTarget)) return;
+        cell.classList.remove('drag-over');
+      });
+      cell.addEventListener('drop', async e => {
+        e.preventDefault();
+        cell.classList.remove('drag-over');
 
-          const rowIndex = parseInt(e.dataTransfer.getData('text/plain'));
-          const ev = allEvents.find(ev => ev._rowIndex === rowIndex);
-          if (!ev || ev.date === dateStr) return;
-
-          const oldDate = ev.date;
-          ev.date = dateStr;
-          currentYear  = targetYear;
-          currentMonth = targetMonth;
-          renderAll();
-
-          try {
-            showToast('저장 중…');
-            await guardedSheetWrite({ ...ev, date: oldDate }, () => updateEventDate(ev, dateStr));
-            mirrorEventToFirestore(ev._rowIndex, ev);
-            showToast('✓ 저장 완료');
-          } catch (err) {
-            if (err.conflict) { showToast(err.moved ? '일정 위치가 바뀌어 옮기지 않았어요. 한 번 더 옮겨 주세요.' : '일정이 바뀌어 옮기지 않았어요. 최신 일정을 확인해 주세요.', true); return; }
-            showToast('저장 실패: ' + err.message, true);
-            ev.date = oldDate;
-            renderAll();
-          }
-        });
-      }
+        await moveEvent(parseInt(e.dataTransfer.getData('text/plain')), dateStr, targetYear, targetMonth);
+      });
       return cell;
     }
 
@@ -1433,58 +1348,35 @@
           .filter(e => e.date === dateStr)
           .forEach(ev => cell.appendChild(makeCard(ev)));
 
-        // ── 셀 클릭 → 해당 날짜로 일정 추가 (편집 모드에서만) ──
-        if (accessToken) {
-          cell.classList.add('cal-cell--clickable');
-          cell.addEventListener('click', e => {
-            // 카드(일정) 클릭은 기존 동작(URL 열기) 유지 — 빈 영역/날짜 숫자 클릭만 추가로 인식
-            if (e.target === cell || e.target.classList.contains('day-num')) {
-              openAddModal(dateStr);
-            }
-          });
-        }
+        // ── 셀 클릭 → 해당 날짜로 일정 추가 ──
+        cell.classList.add('cal-cell--clickable');
+        cell.addEventListener('click', e => {
+          // 카드(일정) 클릭은 기존 동작(URL 열기) 유지 — 빈 영역/날짜 숫자 클릭만 추가로 인식
+          if (e.target === cell || e.target.classList.contains('day-num')) {
+            openAddModal(dateStr);
+          }
+        });
 
-        // ── 드롭 타겟 (편집 모드에서만) ──
-        if (accessToken) {
-          cell.addEventListener('dragover', e => {
-            if (draggingRowIndex == null) return;
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
-            cell.classList.add('drag-over');
-          });
+        // ── 드롭 타겟 ──
+        cell.addEventListener('dragover', e => {
+          if (draggingRowIndex == null) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          cell.classList.add('drag-over');
+        });
 
-          cell.addEventListener('dragleave', e => {
-            // 자식 요소로 이동하는 경우 무시
-            if (cell.contains(e.relatedTarget)) return;
-            cell.classList.remove('drag-over');
-          });
+        cell.addEventListener('dragleave', e => {
+          // 자식 요소로 이동하는 경우 무시
+          if (cell.contains(e.relatedTarget)) return;
+          cell.classList.remove('drag-over');
+        });
 
-          cell.addEventListener('drop', async e => {
-            e.preventDefault();
-            cell.classList.remove('drag-over');
+        cell.addEventListener('drop', async e => {
+          e.preventDefault();
+          cell.classList.remove('drag-over');
 
-            const rowIndex = parseInt(e.dataTransfer.getData('text/plain'));
-            const ev = allEvents.find(ev => ev._rowIndex === rowIndex);
-            if (!ev) return;
-            if (ev.date === dateStr) return; // 같은 날 드롭 → 무시
-
-            const oldDate = ev.date;
-            ev.date = dateStr;
-            renderAll(); // 즉시 UI 반영 (낙관적 업데이트)
-
-            try {
-              showToast('저장 중…');
-              await guardedSheetWrite({ ...ev, date: oldDate }, () => updateEventDate(ev, dateStr));
-              mirrorEventToFirestore(ev._rowIndex, ev);
-              showToast('✓ 저장 완료');
-            } catch (err) {
-              if (err.conflict) { showToast(err.moved ? '일정 위치가 바뀌어 옮기지 않았어요. 한 번 더 옮겨 주세요.' : '일정이 바뀌어 옮기지 않았어요. 최신 일정을 확인해 주세요.', true); return; }
-              showToast('저장 실패: ' + err.message, true);
-              ev.date = oldDate; // 롤백
-              renderAll();
-            }
-          });
-        }
+          await moveEvent(parseInt(e.dataTransfer.getData('text/plain')), dateStr);
+        });
 
         grid.appendChild(cell);
       }
@@ -1600,9 +1492,7 @@
         const title = document.createElement('span'); title.textContent = ev.title;
         row.append(date, channel, title);
         row.addEventListener('click', () => {
-          if (accessToken) openEditModal(ev);
-          else if (ev.url) window.open(ev.url, '_blank', 'noopener');
-          else requestEditIntent({ type: 'edit', row: ev._rowIndex });
+          openEditModal(ev);
         });
         list.append(row);
       }
@@ -1660,7 +1550,6 @@
         renderFilters();
         renderAll();
         eventsLoaded = true;
-        if (pendingIntent && !accessToken) showToast('일정을 편집하려면 편집 로그인해 주세요.');
         fulfillPendingIntent();
       } catch (e) {
         alert('데이터 로드 실패: ' + e.message);
@@ -1694,8 +1583,16 @@
       document.getElementById('add-modal-error').textContent = msg || '';
     }
 
+    let modalSeq = 0; // 권한을 기다리는 사이 창이 닫히거나 다른 일정으로 바뀌었는지 구분한다
+    function showUrlLink(url = '') {
+      const link = document.getElementById('f-url-open'), ok = /^https?:\/\//i.test(url);
+      link.hidden = !ok;
+      if (ok) link.href = url; else link.removeAttribute('href');
+    }
+
     function openAddModal(prefillDate = '') {
-      if (!accessToken) return; // 편집 모드에서만
+      modalSeq += 1;
+      showUrlLink();
       editingRowIndex = null;
       editingOriginal = null;
       populateChannelSelect();
@@ -1714,7 +1611,8 @@
     }
 
     function openEditModal(ev) {
-      if (!accessToken) return; // 편집 모드에서만
+      modalSeq += 1;
+      showUrlLink(ev.url);
       editingRowIndex = ev._rowIndex;
       editingOriginal = { ...ev };
       populateChannelSelect();
@@ -1735,6 +1633,7 @@
     }
 
     function closeAddModal() {
+      modalSeq += 1;
       const modal = document.getElementById('add-modal');
       if (modal) modal.hidden = true;
       editingRowIndex = null;
@@ -1749,10 +1648,8 @@
       setAddError('');
     }
 
-    async function handleAddSave() {
-      const isEdit = !!editingRowIndex;
-      const rowIndex = editingRowIndex;
-
+    // 입력값을 읽는다. 필수값이 비어 있으면 안내하고 null
+    function readAddForm() {
       const form = {
         date:    document.getElementById('f-date').value.trim(),
         title:   document.getElementById('f-title').value.trim(),
@@ -1760,14 +1657,41 @@
         note:    document.getElementById('f-note').value.trim(),
         url:     document.getElementById('f-url').value.trim(),
       };
-
-      // 유효성 검사 (필수값) — 통과 못하면 API 미호출
-      if (!form.date)    { setAddError('날짜를 입력해 주세요.'); return; }
-      if (!form.title)   { setAddError('주요 주제를 입력해 주세요.'); return; }
-      if (!form.channel) { setAddError('채널을 선택해 주세요.'); return; }
+      if (!form.date)    { setAddError('날짜를 입력해 주세요.'); return null; }
+      if (!form.title)   { setAddError('주요 주제를 입력해 주세요.'); return null; }
+      if (!form.channel) { setAddError('채널을 선택해 주세요.'); return null; }
       setAddError('');
+      return form;
+    }
 
+    // 저장, 삭제 직전에 권한을 확인한다. 창과 입력값은 그대로 두고, 계속 진행해도 되면 true
+    async function permitModalWrite(btn, label) {
+      const seq = modalSeq, ask = btn._ask = (btn._ask || 0) + 1;
+      if (!hasEditPermission()) btn.textContent = 'Google 확인 중…';
+      try {
+        const pending = ensureEditPermission();
+        if (permissionWait && !permissionWait.btn) permissionWait.btn = btn;
+        await pending;
+      } catch (err) {
+        if (seq === modalSeq && ask === btn._ask && !(err.quiet && permissionWait?.btn === btn)) btn.textContent = label;
+        if (seq === modalSeq && !err.quiet) setAddError(err.message);
+        return false;
+      }
+      if (seq !== modalSeq) return false; // 기다리는 사이 창을 닫았으면 쓰지 않는다
+      btn.textContent = label;
+      return true;
+    }
+
+    async function handleAddSave() {
       const saveBtn = document.getElementById('btn-add-save');
+      if (!readAddForm() || !await permitModalWrite(saveBtn, '저장')) return;
+      if (saveBtn.disabled) return;
+      const form = readAddForm(); // 권한을 받는 동안 고친 내용까지 저장한다
+      if (!form) return;
+      const isEdit = !!editingRowIndex;
+      const rowIndex = editingRowIndex;
+      const seq = modalSeq; // 저장하는 사이 다른 창을 열었으면 그 창은 건드리지 않는다
+
       saveBtn.disabled = true;        // 중복 클릭(이중 행 추가/수정) 방지
       saveBtn.textContent = isEdit ? '수정 중…' : '저장 중…';
 
@@ -1780,12 +1704,17 @@
           newRowIndex = await appendEvent(form);
         }
       } catch (err) {
+        if (seq !== modalSeq) {
+          if (isPermissionError(err)) permissionMessage(err);
+          showToast(`"${form.title}" 일정을 저장하지 못했어요. 다시 확인해 주세요.`, true);
+          return;
+        }
         saveBtn.disabled = false;
         saveBtn.textContent = '저장';
         if (err.conflict) {
           handleEditConflict(err, rowIndex, '저장');
-        } else if (err.status === 401 || err.status === 403) {
-          setAddError('로그인이 만료되었어요. 다시 로그인해 주세요.');
+        } else if (isPermissionError(err)) {
+          setAddError(permissionMessage(err));
         } else {
           setAddError((isEdit ? '수정 실패: ' : '저장 실패: ') + err.message);
         }
@@ -1807,31 +1736,40 @@
       buildChannelColors(allEvents);
       renderFilters();
       renderAll();
-      closeAddModal();
       showToast(isEdit ? '✓ 일정이 수정됐어요' : '✓ 일정이 추가됐어요');
+      if (seq !== modalSeq) return;
+      closeAddModal();
       saveBtn.disabled = false;
       saveBtn.textContent = '저장';
     }
 
     async function handleDelete() {
       if (!editingRowIndex) return;
+      const delBtn = document.getElementById('btn-add-delete');
+      setAddError('');
+      if (!await permitModalWrite(delBtn, '삭제') || delBtn.disabled) return;
       const rowIndex = editingRowIndex;
       const titleVal = document.getElementById('f-title').value.trim() || '이 일정';
       if (!confirm(`"${titleVal}" 일정을 삭제할까요?`)) return;
 
-      const delBtn = document.getElementById('btn-add-delete');
+      const seq = modalSeq;
       delBtn.disabled = true;
       delBtn.textContent = '삭제 중…';
 
       try {
         await guardedSheetWrite(editingOriginal, () => deleteEventRow(rowIndex));
       } catch (err) {
+        if (seq !== modalSeq) {
+          if (isPermissionError(err)) permissionMessage(err);
+          showToast(`"${titleVal}" 일정을 삭제하지 못했어요. 다시 확인해 주세요.`, true);
+          return;
+        }
         delBtn.disabled = false;
         delBtn.textContent = '삭제';
         if (err.conflict) {
           handleEditConflict(err, rowIndex, '삭제');
-        } else if (err.status === 401 || err.status === 403) {
-          setAddError('로그인이 만료되었어요. 다시 로그인해 주세요.');
+        } else if (isPermissionError(err)) {
+          setAddError(permissionMessage(err));
         } else {
           setAddError('삭제 실패: ' + err.message);
         }
@@ -1850,8 +1788,9 @@
       buildChannelColors(allEvents);
       renderFilters();
       renderAll();
-      closeAddModal();
       showToast('✓ 일정이 삭제됐어요');
+      if (seq !== modalSeq) return;
+      closeAddModal();
       delBtn.disabled = false;
       delBtn.textContent = '삭제';
     }
@@ -1883,7 +1822,6 @@
         renderFilters();
         renderAll();
         eventsLoaded = true;
-        if (pendingIntent && !accessToken) showToast('일정을 편집하려면 편집 로그인해 주세요.');
         fulfillPendingIntent();
       } catch (e) {
         document.getElementById('cal-grid').innerHTML =
@@ -1899,8 +1837,6 @@
     // 완료를 알리는 시점(또는 이미 로그인된 상태로 들어온 경우)까지 기다린다.
     if (window.__athomeUser__) initialLoad();
     document.addEventListener('athome-auth-ready', initialLoad);
-
-    initGIS();
   </script>
 </body>
 </html>

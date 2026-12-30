@@ -5,8 +5,7 @@ body.bg-cool-gray{background:#fff}
 .cal-page-heading{margin-bottom:24px;gap:16px}
 .cal-page-heading h1{font-size:32px;line-height:1.2}
 .cal-page-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
-.cal-page-actions .btn-login,.cal-page-actions .btn-refresh{font-size:14px;padding:8px 13px;min-height:38px;line-height:1.5;color:var(--ink);border:1px solid #dededb;background:white;border-radius:9px}
-.cal-page-actions .btn-login.authenticated{background:#e5f6ef;color:#087452;border-color:#e5f6ef}
+.cal-page-actions .btn-refresh{font-size:14px;padding:8px 13px;min-height:38px;line-height:1.5;color:var(--ink);border:1px solid #dededb;background:white;border-radius:9px}
 .cal-page-actions .btn-add{display:flex!important;min-height:42px;border-radius:9px;background:#cb400e;color:white;border:none;font-size:15px;padding:8px 17px}
 .cal-page-actions .btn-add:hover{background:#b63709}
 .cal-page-actions .btn{display:flex;min-height:38px;padding:8px 13px;border:1px solid #dededb;border-radius:9px;color:var(--ink);font-size:14px;letter-spacing:inherit}
@@ -59,3 +58,5 @@ body.bg-cool-gray{background:#fff}
 @media(max-width:930px){.filter-group{width:100%;margin-left:0;margin-top:7px}.cal-cell{padding:4px}.event-card{padding:5px;font-size:12px}}
 @media(max-width:700px){.cal-wrap{padding:20px var(--pad) 50px}.cal-page-heading h1{font-size:25px}.cal-page-actions{justify-content:flex-start;width:100%;gap:6px}.cal-page-actions>*{font-size:13px!important;padding-inline:9px!important}.cal-header{gap:3px}.cal-title{font-size:18px}.filter-group{flex-wrap:nowrap;overflow:auto;width:100%;padding-bottom:3px}.filter-group .btn-filter{white-space:nowrap;font-size:13px}.cal-day-label{padding:8px 3px;text-align:center}.cal-cell{min-height:65px;padding:3px}.cal-cell .event-card{height:7px;padding:0;font-size:0;background:var(--tone)!important}.cal-cell .event-card>*{display:none}.cal-cell .more-events{font-size:11px}.cal-list-row{grid-template-columns:44px 78px minmax(0,1fr);padding:13px 8px;gap:7px;font-size:13px}.upcoming-section{gap:12px}}
 .event-card.past{opacity:.72}
+
+#f-url-open{margin-left:6px;color:#cb400e;font-weight:600}#f-url-open[hidden]{display:none}

@@ -15,3 +15,5 @@ html,body{height:auto;overflow:visible;background:#fff}
 @media(max-width:700px){.workspace-head{height:auto;padding:18px 16px 15px}.workspace-head h1{font-size:25px}.app{display:flex;flex-direction:column;height:auto;border:0}.panel--editor,.panel--preview{height:auto;flex:none;overflow:visible}.panel--editor{border-right:0;border-bottom:1px solid #e9e8e5}.ed-header,.ed-groups,.ed-hints,.ed-cards{padding-inline:16px}.ed-cards{overflow:visible;padding-bottom:12px}.ed-cards:has(.card-item){max-height:70dvh;overflow-y:auto}.zoom-bar{padding:10px 16px}.preview-scroll{padding:16px;flex:none;max-height:640px}}
 /* 좁은 화면에서는 배율 선택 대신 화면 폭에 맞춘 한 가지 크기로 보여준다. 내보내기 DOM에는 이 래퍼가 없다. */
 @media(max-width:500px){.zoom-bar [data-zoom]{display:none}.preview-scroll .preview-card-wrap[data-zoom]{width:324px;height:405px}.preview-scroll .preview-card-wrap[data-zoom] .card{transform:scale(.3)}}
+
+.ed-draft{margin:8px 0 0;font-size:13px;color:#6b6b68}.ed-draft:empty{display:none}.ed-draft.bad{color:#b3261e;font-weight:600}.ed-btn[hidden]{display:none}
